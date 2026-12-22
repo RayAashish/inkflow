@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to **InkFlow** are documented here.
+
+## [2026.12.22.1] — Standalone Repository & Full 5&quot;–14&quot; Responsive Overhaul
+
+### Added
+- Standalone `RayAashish/inkflow` repository extracted cleanly from `creativity-with-ai` with dedicated CI/CD covering Android unit tests, Cloudflare `$0.00` guard tests, Web Reader tests/build, and automatic GitHub Release APK publishing.
+- [docs/RESPONSIVE_DESIGN.md](docs/RESPONSIVE_DESIGN.md) documenting exact breakpoints and layout rules across 5&quot; phones, foldables, and 14&quot; tablets.
+- Responsive mobile media queries in `web-viewer/src/styles.css` (wrapped Study Hub header, 2-column folder tiles, 1-column book cards, compact Index margin, narrower floating reader bars).
+
+### Fixed
+- **Critical Phone Header Collapse (`LibraryHubScreen.kt`)**: Replaced the `Row { weight(1f) + horizontalScroll }` header that allowed the action pill row to squeeze the title block to `0dp` (wrapping vertically to fill 100% of phone screens). Compact screens (`< 720dp`) now render a clean 2-row frosted header, and wide tablets (`≥ 720dp`) enforce a `190dp–340dp` title width bound.
+- **Breadcrumb & Utility Overflow (`LibraryHubScreen.kt`)**: Stacked breadcrumb trail and utility chips (`Drive`, `Local`, `Import`, `Trash`, `Prefs`) on phones (`< 680dp`).
+- **Inside-Notebook & Folder Hero Cards (`LibraryHubScreen.kt`)**: Converted unwrapped button rows into `FlowRow` so action buttons (`Book Index`, `Export PDF`, `PDF → Pages`, `Photos → Pages`, `New Note / Problem`) wrap gracefully without clipping titles.
+- **Section Headers & Notebook Cards (`LibraryHubScreen.kt`)**: Added `weight(1f)` to left title columns, scrollable card icon strips, and flexible folder badges so nothing overflows off narrow screens.
+- **Book Index on Phones (`NotebookIndexPage.kt`)**: Switched from rigid `aspectRatio(2100f/2970f)` to full-bleed responsive sheets below `500dp`, tightened gutter/margin rules (`50dp` phone / `76dp` tablet), and wrapped header/filter bars via `FlowRow`.
+- **Overflowing Dialogs & Drawer**: Replaced hardcoded `.width(480–620.dp)` in `SettingsDialog`, `QuickSwitcherDialog`, `EditProblemDialog`, `IconPickerDialog`, `ExportDialog`, `LibrarySidebarDrawer`, and `InkCanvasScreen` popovers with responsive `fillMaxWidth()` + `widthIn(max = ...)` and `usePlatformDefaultWidth = false`.
+
+## [2026.12.22] — Live Cloud Sync, PDF/Photo Page Import & Read-Only Web Reader
+- Deployed `$0.00`-guarded Cloudflare Worker (`D1` + private `R2` + Durable Object WebSocket Hibernation) with live delta sync and SHA-256 deduplication.
+- Added multi-page external PDF and multi-photo direct-to-page import (`CanvasImage.TYPE_PAGE_BACKGROUND`).
+- Built and launched Tauri v2-ready Read-Only Web Reader (`https://inkflow-reader.vercel.app`) with Google Sign-In, live WebSocket deltas, and `.inkpage` v4 support.
+
+## [2026.12.08] — Liquid-Glass Studio, Pencil & Performance Fixes
+- Fixed Book Index toolbar collisions, highlighter latency, and instant 4-pass Neon glow handoff.
+- Added `CanvasTool.PENCIL` with graphite texture (`2H`/`HB`/`2B`/`6B`), custom eraser icon, Liquid-Glass Study Hub redesign, and new InkFlow ribbon-nib logo.

@@ -1,0 +1,17 @@
+{
+  "name": "inkflow-sync-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/guard.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute inkflow-meta --remote --file=./schema.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250610.0",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.0.0"
+  }
+}

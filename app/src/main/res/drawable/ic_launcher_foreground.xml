@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft diffused ground shadow underneath floating liquid ribbon mark -->
+    <path
+        android:pathData="M29.5,69.5 C34,76 47,79 59,74.5 C71,70 79.5,60 76.5,51"
+        android:fillColor="#00000000"
+        android:strokeColor="#180F172A"
+        android:strokeWidth="10"
+        android:strokeLineCap="round" />
+
+    <!-- Primary Flow Ribbon Wave 1 (Indigo -> Electric Cyan -> Emerald Mint) -->
+    <path
+        android:pathData="M27,63 C27,45 40,36 53,48 C65,59 77,50 81,34"
+        android:fillColor="#00000000"
+        android:strokeWidth="10.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="25"
+                android:startY="64"
+                android:endX="82"
+                android:endY="34">
+                <item android:offset="0.0" android:color="#FF4F46E5" />
+                <item android:offset="0.52" android:color="#FF06B6D4" />
+                <item android:offset="1.0" android:color="#FF10B981" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Interlocking Secondary Flow Ribbon Wave 2 (Coral Rose -> Magenta Violet -> Warm Amber) -->
+    <path
+        android:pathData="M29,72 C41,76 51,64 56,54 C62,42 74,40 80,55 C83,63 72,74 58,74"
+        android:fillColor="#00000000"
+        android:strokeWidth="8.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="28"
+                android:startY="72"
+                android:endX="82"
+                android:endY="66">
+                <item android:offset="0.0" android:color="#FFEC4899" />
+                <item android:offset="0.45" android:color="#FFF43F5E" />
+                <item android:offset="1.0" android:color="#FFF59E0B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy Liquid-Glass Specular Highlight Ribbon -->
+    <path
+        android:pathData="M29,60 C29.5,46.5 40.5,40.5 51,50"
+        android:fillColor="#00000000"
+        android:strokeColor="#52FFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+
+    <!-- Sculptural Obsidian-to-Cobalt Nib Crest emerging cleanly through ribbon -->
+    <path
+        android:pathData="M54,24 L65.5,43.5 L60.2,52.2 L47.8,52.2 L42.5,43.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="44"
+                android:startY="24"
+                android:endX="64"
+                android:endY="53">
+                <item android:offset="0.0" android:color="#FF0F172A" />
+                <item android:offset="0.55" android:color="#FF1E293B" />
+                <item android:offset="1.0" android:color="#FF312E81" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- White/Glass Rim around Nib for separation against rainbow ribbon -->
+    <path
+        android:pathData="M54,24 L65.5,43.5 L60.2,52.2 L47.8,52.2 L42.5,43.5 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round" />
+
+    <!-- Center Nib Slit & Luminous Breathing Breather Hole -->
+    <path
+        android:pathData="M54,26.8 L54,39.4"
+        android:strokeColor="#FFFBBF24"
+        android:strokeWidth="1.15"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54,41.8 m-2.3,0 a2.3,2.3 0 1,1 4.6,0 a2.3,2.3 0 1,1 -4.6,0"
+        android:fillColor="#FF38BDF8" />
+
+    <!-- Imperial Gold Collar Base -->
+    <path
+        android:pathData="M47.6,50.5 L60.4,50.5 L59.4,53.8 L48.6,53.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="47"
+                android:startY="52"
+                android:endX="61"
+                android:endY="52">
+                <item android:offset="0.0" android:color="#FFF59E0B" />
+                <item android:offset="0.5" android:color="#FFFDE047" />
+                <item android:offset="1.0" android:color="#FFD97706" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

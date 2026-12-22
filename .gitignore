@@ -1,0 +1,36 @@
+# Environment & Secrets
+*.env*
+!.env.example
+local.properties
+/local.properties
+*.jks
+*.keystore
+*.p12
+google-services.json
+credentials.json
+id_rsa
+*.pem
+*.token
+secrets/
+.vercel/
+**/.vercel/
+
+# Build artifacts & caches
+*.iml
+.gradle/
+.idea/
+.DS_Store
+/build/
+/*/build/
+node_modules/
+target/
+.cxx/
+dist/
+out/
+.kotlin/
+captures/
+.externalNativeBuild/
+
+# Diagnostics & snapshots
+snapshots/
+device_backup_snapshot_*
