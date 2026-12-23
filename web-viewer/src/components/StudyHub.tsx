@@ -10,15 +10,14 @@ import {
   Home,
   Infinity as InfinityIcon,
   LogOut,
-  Moon,
   RefreshCw,
   Search,
   ShieldCheck,
   Star,
-  Sun,
   X,
 } from "lucide-react";
 import type {
+  EyeComfortLevel,
   GoogleUserSession,
   LiveConnectionState,
   SyncFolderRecord,
@@ -26,8 +25,10 @@ import type {
   SyncNotebookRecord,
   SyncPageRecord,
   SyncQuotaStatus,
+  ThemeId,
 } from "../types/models";
 import { InkFlowLogo } from "./InkFlowLogo";
+import { EyeComfortButton, ThemeSwitcher } from "./ThemeSwitcher";
 
 interface StudyHubProps {
   snapshot: SyncLibrarySnapshot;
@@ -35,17 +36,20 @@ interface StudyHubProps {
   archiveSourceName: string | null;
   connectionState: LiveConnectionState;
   quota: SyncQuotaStatus | null;
-  isDarkMode: boolean;
+  theme: ThemeId;
+  eyeComfort: EyeComfortLevel;
   isRefreshing: boolean;
   syncError: string | null;
   folderStack: string[];
   onFolderStackChange: (next: string[]) => void;
-  onToggleTheme: () => void;
+  onChangeTheme: (theme: ThemeId) => void;
+  onCycleEyeComfort: () => void;
   onRefresh: () => void;
   onOpenArchive: (file: File) => void;
   onSignOut: () => void;
   onOpenNotebookPage: (notebookId: string, pageId: string) => void;
   onOpenNotebookIndex: (notebookId: string) => void;
+  resumeMap: Record<string, string>;
 }
 
 function layoutModeBadge(mode: string): { label: string; isInfinite: boolean } {
@@ -110,17 +114,20 @@ export const StudyHub: React.FC<StudyHubProps> = ({
   archiveSourceName,
   connectionState,
   quota,
-  isDarkMode,
+  theme,
+  eyeComfort,
   isRefreshing,
   syncError,
   folderStack,
   onFolderStackChange,
-  onToggleTheme,
+  onChangeTheme,
+  onCycleEyeComfort,
   onRefresh,
   onOpenArchive,
   onSignOut,
   onOpenNotebookPage,
   onOpenNotebookIndex,
+  resumeMap,
 }) => {
   const [browsingNotebookId, setBrowsingNotebookId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -219,7 +226,9 @@ export const StudyHub: React.FC<StudyHubProps> = ({
   const openNotebookResume = (nb: SyncNotebookRecord) => {
     const nbPages = pagesByNotebook.get(nb.notebookId) ?? [];
     if (nbPages.length === 0) return;
+    const savedId = resumeMap[nb.notebookId];
     const target =
+      (savedId ? nbPages.find((p) => p.pageId === savedId) : undefined) ??
       nbPages.find((p) => p.pageIndex === nb.lastPageIndex) ??
       nbPages[Math.min(Math.max(0, nb.lastPageIndex), nbPages.length - 1)] ??
       nbPages[0];
@@ -330,15 +339,9 @@ export const StudyHub: React.FC<StudyHubProps> = ({
             onChange={handleFileChange}
           />
 
-          <button
-            type="button"
-            className="header-icon-btn"
-            onClick={onToggleTheme}
-            title={isDarkMode ? "Light Glass Mode" : "Dark Glass Mode"}
-            aria-label="Toggle theme"
-          >
-            {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
+
+          <EyeComfortButton level={eyeComfort} onCycle={onCycleEyeComfort} />
 
           <button
             type="button"
@@ -593,7 +596,13 @@ export const StudyHub: React.FC<StudyHubProps> = ({
                   {visibleNotebooks.map((nb) => {
                     const nbPages = pagesByNotebook.get(nb.notebookId) ?? [];
                     const total = nbPages.length || nb.pageCount || 1;
-                    const resumedPage = Math.min(total, Math.max(1, nb.lastPageIndex + 1));
+                    const savedIdx = resumeMap[nb.notebookId]
+                      ? nbPages.findIndex((p) => p.pageId === resumeMap[nb.notebookId])
+                      : -1;
+                    const resumedPage = Math.min(
+                      total,
+                      Math.max(1, (savedIdx >= 0 ? savedIdx : nb.lastPageIndex) + 1)
+                    );
                     const progress = Math.round((resumedPage / total) * 100);
                     const badge = layoutModeBadge(nb.pageLayoutMode);
 

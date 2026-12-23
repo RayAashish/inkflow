@@ -24,6 +24,14 @@ const { extractBaseTopicTitle, formatPageRangeSummary, groupPagesByTopic } = awa
 const { computeCrc32, decodeProtoStrokePoints, parseInkPage, INKPAGE_MAGIC } = await loadModule(
   new URL("../src/ink/pageSerializer.ts", import.meta.url).pathname
 );
+const {
+  A4_WIDTH,
+  A4_HEIGHT,
+  clampA4Pan,
+  clampInfinitePan,
+  classifyPageGeometry,
+  zoomAroundPoint,
+} = await loadModule(new URL("../src/ink/viewportPhysics.ts", import.meta.url).pathname);
 
 function createWriter() {
   const chunks = [];
@@ -300,4 +308,51 @@ test("parseInkPage rejects corrupted CRC32 checksum", async () => {
   const buf = Buffer.from(buildSampleV4InkPage());
   buf[12] ^= 0xff; // tamper metadata byte
   await assert.rejects(() => parseInkPage(buf), /checksum/i);
+});
+
+test("viewportPhysics clamps A4 pages strictly inside reading area", () => {
+  // Narrower & shorter than viewport including margins -> always centered (0)
+  const centered = clampA4Pan(400, -300, 600, 600, 1000, 800, 24, 64);
+  assert.deepEqual(centered, { x: 0, y: 0 });
+
+  // Slightly tall with floating bar margin clearance -> allows only the 14px clearance
+  const clearance = clampA4Pan(400, -300, 600, 700, 1000, 800, 24, 64);
+  assert.deepEqual(clearance, { x: 0, y: -14 });
+
+  // Wider than viewport -> cannot pull page edge into empty void
+  const clamped = clampA4Pan(2000, -2000, 1600, 2000, 1000, 800, 24, 64);
+  assert.equal(clamped.x, (1600 - 1000) * 0.5 + 24);
+  assert.equal(clamped.y, -((2000 - 800) * 0.5 + 64));
+});
+
+test("viewportPhysics allows free-roaming pan on Infinite pages while keeping anchor reachable", () => {
+  const free = clampInfinitePan(900, 600, 2400, 2000, 1000, 800, 180);
+  assert.deepEqual(free, { x: 900, y: 600 });
+});
+
+test("viewportPhysics zoomAroundPoint pins cursor focal coordinate", () => {
+  const next = zoomAroundPoint(1, 2, 0, 0, 600, 400, 500, 400);
+  assert.deepEqual(next, { x: -100, y: 0 });
+});
+
+test("classifyPageGeometry distinguishes fixed A4 vs overflowing Infinite pages", () => {
+  const a4Page = {
+    strokes: [{ points: [{ x: 100, y: 100 }, { x: 1800, y: 2400 }] }],
+    images: [],
+    textBoxes: [],
+  };
+  const a4Geo = classifyPageGeometry(a4Page, "BOOK_INFINITE");
+  assert.equal(a4Geo.isInfinite, false);
+  assert.equal(a4Geo.width, A4_WIDTH);
+  assert.equal(a4Geo.height, A4_HEIGHT);
+
+  const infPage = {
+    strokes: [{ points: [{ x: -300, y: 100 }, { x: 3400, y: 3600 }] }],
+    images: [],
+    textBoxes: [],
+  };
+  const infGeo = classifyPageGeometry(infPage, "BOOK_INFINITE");
+  assert.equal(infGeo.isInfinite, true);
+  assert.ok(infGeo.width > A4_WIDTH);
+  assert.ok(infGeo.height > A4_HEIGHT);
 });

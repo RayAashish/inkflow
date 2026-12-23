@@ -3,22 +3,23 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
-  Moon,
   Search,
   Star,
-  Sun,
   X,
 } from "lucide-react";
 import { formatPageRangeSummary, groupPagesByTopic } from "../ink/indexGrouping";
-import type { SyncNotebookRecord, SyncPageRecord } from "../types/models";
+import type { EyeComfortLevel, SyncNotebookRecord, SyncPageRecord, ThemeId } from "../types/models";
+import { EyeComfortButton, ThemeSwitcher } from "./ThemeSwitcher";
 
 interface BookIndexViewProps {
   notebook: SyncNotebookRecord;
   subjectTitle: string | null;
   pages: SyncPageRecord[];
   activePageId: string | null;
-  isDarkMode: boolean;
-  onToggleTheme: () => void;
+  theme: ThemeId;
+  eyeComfort: EyeComfortLevel;
+  onChangeTheme: (theme: ThemeId) => void;
+  onCycleEyeComfort: () => void;
   onBackToLibrary: () => void;
   onOpenPage: (pageId: string) => void;
 }
@@ -28,8 +29,10 @@ export const BookIndexView: React.FC<BookIndexViewProps> = ({
   subjectTitle,
   pages,
   activePageId,
-  isDarkMode,
-  onToggleTheme,
+  theme,
+  eyeComfort,
+  onChangeTheme,
+  onCycleEyeComfort,
   onBackToLibrary,
   onOpenPage,
 }) => {
@@ -89,15 +92,8 @@ export const BookIndexView: React.FC<BookIndexViewProps> = ({
         </div>
 
         <div className="reader-bar-group">
-          <span className="pill pill-subtle">READ-ONLY</span>
-          <button
-            type="button"
-            className="glass-icon-btn"
-            onClick={onToggleTheme}
-            aria-label="Toggle theme"
-          >
-            {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
+          <EyeComfortButton level={eyeComfort} onCycle={onCycleEyeComfort} />
         </div>
       </header>
 

@@ -1,3 +1,9 @@
+export type ThemeId = "paper" | "sepia" | "night";
+
+export type EyeComfortLevel = "off" | "gentle" | "warm" | "reading";
+
+export type ReadingModeStyle = "scroll" | "page";
+
 export type PaperTemplateName =
   | "BLANK"
   | "RULED"

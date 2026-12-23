@@ -1,32 +1,33 @@
 /**
  * High-DPI Canvas 2D renderer mirroring Android `PaperBackgroundRenderer.kt`
- * and `DryInkCanvasView.kt`.
- *
- * Features:
- * - Physical ISO A4 sheet (`2100 × 2970`) with elevation shadow, spine gradient,
- *   amber header rule, page number, and dog-ear peel tab indicators.
- * - Full template parity: BLANK, RULED, GRID (`36px` fine math grid), DOT, CORNELL, HEX.
- * - Embedded PDF & photo `page_bg` images drawn under ink, plus floating `image` elements.
- * - 5 brush families: pressure PEN, translucent HIGHLIGHTER, bold MARKER, 4-pass NEON_GLOW,
- *   and textured graphite PENCIL.
- * - Monochrome ink adaptation between Light & Dark paper while keeping colors vibrant.
- * - Rich `CanvasTextBox` rendering (`SANS`/`SERIF`/`MONOSPACE`, B/I/U, fill, border, rotation).
+ * and `DryInkCanvasView.kt`, upgraded with the 3 InkFlow Web Reader themes:
+ * - `paper`: Warm archival ivory paper (`#FFFCF6`) with crisp charcoal ink
+ * - `sepia`: Warm dark espresso roast paper (`#241A13`) with soft parchment ink
+ * - `night`: Deep teal-slate paper (`#13232C`) with crisp frost ink
  */
 
-import type { CanvasTextBox, PaperTemplateName, ParsedInkPage, ParsedStroke } from "../types/models";
+import type {
+  CanvasTextBox,
+  PaperTemplateName,
+  ParsedInkPage,
+  ParsedStroke,
+  ThemeId,
+} from "../types/models";
+import { A4_HEIGHT, A4_WIDTH, classifyPageGeometry, type PageGeometry } from "./viewportPhysics";
 
-export const A4_WIDTH = 2100;
-export const A4_HEIGHT = 2970;
+export { A4_WIDTH, A4_HEIGHT };
 export const MATH_GRID_SPACING = 36;
 
 export interface RenderOptions {
-  isDarkMode: boolean;
+  theme: ThemeId;
   isNotebookStyle: boolean;
   pageTitle?: string;
   pageNumberText?: string;
   canTurnNext?: boolean;
   canTurnPrev?: boolean;
   loadedImages: Map<string, HTMLImageElement>;
+  notebookLayoutMode?: string;
+  dimEmbeddedPdfInDark?: boolean;
 }
 
 export interface PageBounds {
@@ -36,42 +37,88 @@ export interface PageBounds {
   height: number;
 }
 
-export function computePageBounds(page: ParsedInkPage, isNotebookStyle: boolean): PageBounds {
-  if (isNotebookStyle) {
-    return { minX: 0, minY: 0, width: A4_WIDTH, height: A4_HEIGHT };
-  }
+interface PaperPalette {
+  isDark: boolean;
+  paperBg: string;
+  gridMinor: string;
+  gridMajor: string;
+  margin: string;
+  dot: string;
+  headerRule: string;
+  headerText: string;
+  footerText: string;
+  spineDark: string;
+  border: string;
+  peelFill: string;
+  peelBorder: string;
+  lightNeutralInk: [number, number, number];
+  darkNeutralInk: [number, number, number];
+}
 
-  let minX = 0;
-  let minY = 0;
-  let maxX = A4_WIDTH;
-  let maxY = A4_HEIGHT;
-  const pad = 160;
+function getPaperPalette(theme: ThemeId): PaperPalette {
+  if (theme === "sepia") {
+    return {
+      isDark: true,
+      paperBg: "#241A13",
+      gridMinor: "rgba(245,222,195,0.12)",
+      gridMajor: "rgba(245,222,195,0.22)",
+      margin: "rgba(229,133,53,0.42)",
+      dot: "rgba(245,222,195,0.26)",
+      headerRule: "rgba(229,133,53,0.34)",
+      headerText: "rgba(245,235,224,0.68)",
+      footerText: "rgba(213,190,167,0.58)",
+      spineDark: "rgba(0,0,0,0.34)",
+      border: "rgba(229,133,53,0.22)",
+      peelFill: "#33251B",
+      peelBorder: "rgba(229,133,53,0.30)",
+      lightNeutralInk: [242, 230, 216], // #F2E6D8
+      darkNeutralInk: [32, 22, 16],
+    };
+  }
+  if (theme === "night") {
+    return {
+      isDark: true,
+      paperBg: "#13232C",
+      gridMinor: "rgba(186,222,235,0.11)",
+      gridMajor: "rgba(186,222,235,0.20)",
+      margin: "rgba(245,158,66,0.38)",
+      dot: "rgba(186,222,235,0.26)",
+      headerRule: "rgba(245,158,66,0.30)",
+      headerText: "rgba(226,240,245,0.65)",
+      footerText: "rgba(160,191,203,0.56)",
+      spineDark: "rgba(0,0,0,0.36)",
+      border: "rgba(148,194,212,0.18)",
+      peelFill: "#1C323E",
+      peelBorder: "rgba(148,194,212,0.26)",
+      lightNeutralInk: [235, 243, 247], // #EBF3F7
+      darkNeutralInk: [19, 35, 44],
+    };
+  }
+  return {
+    isDark: false,
+    paperBg: "#FFFCF6",
+    gridMinor: "rgba(74,52,32,0.12)",
+    gridMajor: "rgba(74,52,32,0.21)",
+    margin: "rgba(181,74,20,0.30)",
+    dot: "rgba(74,52,32,0.25)",
+    headerRule: "rgba(181,74,20,0.22)",
+    headerText: "rgba(88,63,44,0.66)",
+    footerText: "rgba(110,85,64,0.58)",
+    spineDark: "rgba(70,46,24,0.14)",
+    border: "rgba(96,68,42,0.16)",
+    peelFill: "#F2E9DB",
+    peelBorder: "rgba(120,90,62,0.28)",
+    lightNeutralInk: [255, 252, 246],
+    darkNeutralInk: [39, 27, 19], // #271B13 warm book ink
+  };
+}
 
-  for (const s of page.strokes) {
-    for (const pt of s.points) {
-      if (pt.x - pad < minX) minX = pt.x - pad;
-      if (pt.y - pad < minY) minY = pt.y - pad;
-      if (pt.x + pad > maxX) maxX = pt.x + pad;
-      if (pt.y + pad > maxY) maxY = pt.y + pad;
-    }
-  }
-  for (const img of page.images) {
-    if (img.x < minX) minX = img.x - 40;
-    if (img.y < minY) minY = img.y - 40;
-    if (img.x + img.width > maxX) maxX = img.x + img.width + 40;
-    if (img.y + img.height > maxY) maxY = img.y + img.height + 40;
-  }
-  for (const tb of page.textBoxes) {
-    if (tb.x < minX) minX = tb.x - 40;
-    if (tb.y < minY) minY = tb.y - 40;
-    if (tb.x + tb.width > maxX) maxX = tb.x + tb.width + 40;
-    if (tb.y + tb.height > maxY) maxY = tb.y + tb.height + 40;
-  }
-
-  // Clamp max surface dimension safely so giant stray coordinates never OOM the GPU canvas
-  const width = Math.min(8400, Math.max(A4_WIDTH, Math.ceil(maxX - minX)));
-  const height = Math.min(11880, Math.max(A4_HEIGHT, Math.ceil(maxY - minY)));
-  return { minX, minY, width, height };
+export function computePageBounds(
+  page: ParsedInkPage,
+  isNotebookStyle: boolean,
+  notebookLayoutMode = isNotebookStyle ? "NOTEBOOK_A4" : "INFINITE"
+): PageGeometry {
+  return classifyPageGeometry(page, notebookLayoutMode);
 }
 
 function argbParts(argb: number): { a: number; r: number; g: number; b: number } {
@@ -88,7 +135,7 @@ function adaptRgbForTheme(
   r: number,
   g: number,
   b: number,
-  isDarkMode: boolean,
+  palette: PaperPalette,
   skipAdapt = false
 ): { r: number; g: number; b: number } {
   if (skipAdapt) return { r, g, b };
@@ -97,11 +144,13 @@ function adaptRgbForTheme(
   const minC = Math.min(r, g, b);
   const isNeutral = maxC - minC < 26;
 
-  if (isDarkMode && isNeutral && luminance < 0.16) {
-    return { r: 241, g: 245, b: 249 }; // #F1F5F9
+  if (palette.isDark && isNeutral && luminance < 0.16) {
+    const [nr, ng, nb] = palette.lightNeutralInk;
+    return { r: nr, g: ng, b: nb };
   }
-  if (!isDarkMode && isNeutral && luminance > 0.88) {
-    return { r: 17, g: 24, b: 39 }; // #111827
+  if (!palette.isDark && isNeutral && luminance > 0.88) {
+    const [nr, ng, nb] = palette.darkNeutralInk;
+    return { r: nr, g: ng, b: nb };
   }
   return { r, g, b };
 }
@@ -113,72 +162,74 @@ function rgba(r: number, g: number, b: number, a: number): string {
 function drawPaperTemplate(
   ctx: CanvasRenderingContext2D,
   template: PaperTemplateName,
-  width: number,
-  height: number,
-  isDark: boolean,
+  bounds: PageBounds,
+  palette: PaperPalette,
   isNotebookStyle: boolean
 ): void {
-  const topGridStart = isNotebookStyle ? 136 : 64;
-  const bottomGridEnd = isNotebookStyle ? height - 80 : height;
-
-  const gridMinor = isDark ? "rgba(255,255,255,0.19)" : "rgba(0,0,0,0.16)";
-  const gridMajor = isDark ? "rgba(255,255,255,0.32)" : "rgba(0,0,0,0.27)";
-  const marginColor = isDark ? "rgba(239,83,80,0.47)" : "rgba(211,47,47,0.33)";
-  const dotColor = isDark ? "rgba(255,255,255,0.33)" : "rgba(0,0,0,0.29)";
+  const { minX, minY, width, height } = bounds;
+  const maxX = minX + width;
+  const maxY = minY + height;
+  const topGridStart = isNotebookStyle && minY === 0 ? 136 : minY + 48;
+  const bottomGridEnd = isNotebookStyle && maxY === A4_HEIGHT ? maxY - 80 : maxY - 24;
 
   if (template === "BLANK") return;
 
   if (template === "RULED") {
-    ctx.strokeStyle = gridMinor;
+    ctx.strokeStyle = palette.gridMinor;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    for (let y = Math.max(140, topGridStart); y < bottomGridEnd; y += 64) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
+    const startY = Math.ceil(topGridStart / 64) * 64;
+    for (let y = startY; y < bottomGridEnd; y += 64) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
     }
     ctx.stroke();
 
-    ctx.strokeStyle = marginColor;
+    ctx.strokeStyle = palette.margin;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(180, 0);
-    ctx.lineTo(180, height);
+    ctx.moveTo(180, minY);
+    ctx.lineTo(180, maxY);
     ctx.stroke();
     return;
   }
 
   if (template === "GRID") {
     const g = MATH_GRID_SPACING;
-    ctx.strokeStyle = gridMinor;
+    const startX = Math.floor(minX / g) * g;
+    const startY = Math.floor(minY / g) * g;
+    ctx.strokeStyle = palette.gridMinor;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
-    for (let y = g, idx = 0; y < bottomGridEnd; y += g, idx++) {
+    for (let y = startY; y < bottomGridEnd; y += g) {
+      const idx = Math.round(y / g);
       if (y >= topGridStart - g * 0.5 && idx % 5 !== 0) {
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
+        ctx.moveTo(minX, y);
+        ctx.lineTo(maxX, y);
       }
     }
-    for (let x = g, idx = 0; x < width; x += g, idx++) {
-      if (idx % 5 !== 0) {
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
+    for (let x = startX; x < maxX; x += g) {
+      if (Math.round(x / g) % 5 !== 0) {
+        ctx.moveTo(x, minY);
+        ctx.lineTo(x, maxY);
       }
     }
     ctx.stroke();
 
-    ctx.strokeStyle = gridMajor;
+    ctx.strokeStyle = palette.gridMajor;
     ctx.lineWidth = 1.95;
     ctx.beginPath();
-    for (let y = g, idx = 0; y < bottomGridEnd; y += g, idx++) {
+    for (let y = startY; y < bottomGridEnd; y += g) {
+      const idx = Math.round(y / g);
       if (y >= topGridStart - g * 0.5 && idx % 5 === 0) {
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
+        ctx.moveTo(minX, y);
+        ctx.lineTo(maxX, y);
       }
     }
-    for (let x = g, idx = 0; x < width; x += g, idx++) {
-      if (idx % 5 === 0) {
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
+    for (let x = startX; x < maxX; x += g) {
+      if (Math.round(x / g) % 5 === 0) {
+        ctx.moveTo(x, minY);
+        ctx.lineTo(x, maxY);
       }
     }
     ctx.stroke();
@@ -187,10 +238,11 @@ function drawPaperTemplate(
 
   if (template === "DOT") {
     const d = 64;
-    ctx.fillStyle = dotColor;
-    for (let y = d; y < bottomGridEnd; y += d) {
-      if (y < topGridStart - 16) continue;
-      for (let x = d; x < width; x += d) {
+    const startX = Math.ceil(minX / d) * d;
+    const startY = Math.ceil(topGridStart / d) * d;
+    ctx.fillStyle = palette.dot;
+    for (let y = startY; y < bottomGridEnd; y += d) {
+      for (let x = startX; x < maxX; x += d) {
         ctx.beginPath();
         ctx.arc(x, y, 2.8, 0, Math.PI * 2);
         ctx.fill();
@@ -201,24 +253,24 @@ function drawPaperTemplate(
 
   if (template === "CORNELL") {
     const cueX = 400;
-    const summaryY = Math.max(600, height - 800);
-    ctx.strokeStyle = marginColor;
+    const summaryY = Math.max(600, maxY - 800);
+    ctx.strokeStyle = palette.margin;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(cueX, 140);
     ctx.lineTo(cueX, summaryY);
-    ctx.moveTo(0, 140);
-    ctx.lineTo(width, 140);
-    ctx.moveTo(0, summaryY);
-    ctx.lineTo(width, summaryY);
+    ctx.moveTo(minX, 140);
+    ctx.lineTo(maxX, 140);
+    ctx.moveTo(minX, summaryY);
+    ctx.lineTo(maxX, summaryY);
     ctx.stroke();
 
-    ctx.strokeStyle = gridMinor;
+    ctx.strokeStyle = palette.gridMinor;
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     for (let y = 140 + 64; y < summaryY; y += 64) {
       ctx.moveTo(cueX, y);
-      ctx.lineTo(width, y);
+      ctx.lineTo(maxX, y);
     }
     ctx.stroke();
     return;
@@ -229,25 +281,25 @@ function drawPaperTemplate(
     const sqrt3 = Math.sqrt(3);
     const h = (hexRadius * sqrt3) / 2;
     const diagSpacing = 2 * h;
-    ctx.strokeStyle = gridMinor;
+    ctx.strokeStyle = palette.gridMinor;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
-    for (let y = h; y < height; y += h) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
+    for (let y = Math.ceil(minY / h) * h; y < maxY; y += h) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
     }
-    for (let c1 = -sqrt3 * width; c1 <= height; c1 += diagSpacing) {
-      const y1 = Math.max(0, c1);
+    for (let c1 = minY - sqrt3 * maxX; c1 <= maxY - sqrt3 * minX; c1 += diagSpacing) {
+      const y1 = Math.max(minY, c1 + sqrt3 * minX);
       const x1 = (y1 - c1) / sqrt3;
-      const y2 = Math.min(height, sqrt3 * width + c1);
+      const y2 = Math.min(maxY, sqrt3 * maxX + c1);
       const x2 = (y2 - c1) / sqrt3;
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
     }
-    for (let c2 = 0; c2 <= height + sqrt3 * width; c2 += diagSpacing) {
-      const y1 = Math.max(0, c2 - sqrt3 * width);
+    for (let c2 = minY + sqrt3 * minX; c2 <= maxY + sqrt3 * maxX; c2 += diagSpacing) {
+      const y1 = Math.max(minY, c2 - sqrt3 * maxX);
       const x1 = (c2 - y1) / sqrt3;
-      const y2 = Math.min(height, c2);
+      const y2 = Math.min(maxY, c2 - sqrt3 * minX);
       const x2 = (c2 - y2) / sqrt3;
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
@@ -277,7 +329,7 @@ function buildSmoothPath(ctx: CanvasRenderingContext2D, stroke: ParsedStroke): v
 function drawStroke(
   ctx: CanvasRenderingContext2D,
   stroke: ParsedStroke,
-  isDarkMode: boolean,
+  palette: PaperPalette,
   hasPageBg: boolean
 ): void {
   if (stroke.points.length === 0) return;
@@ -286,7 +338,7 @@ function drawStroke(
     raw.r,
     raw.g,
     raw.b,
-    isDarkMode,
+    palette,
     hasPageBg || stroke.family === "NEON_GLOW" || stroke.family === "HIGHLIGHTER"
   );
 
@@ -295,7 +347,7 @@ function drawStroke(
   ctx.lineJoin = "round";
 
   if (stroke.family === "HIGHLIGHTER") {
-    ctx.globalCompositeOperation = isDarkMode && !hasPageBg ? "screen" : "multiply";
+    ctx.globalCompositeOperation = palette.isDark && !hasPageBg ? "screen" : "multiply";
     const alpha = raw.a > 0.7 ? 0.34 : Math.max(0.22, raw.a);
     ctx.strokeStyle = rgba(adapted.r, adapted.g, adapted.b, alpha);
     ctx.lineWidth = Math.max(stroke.size, 8);
@@ -306,8 +358,7 @@ function drawStroke(
   }
 
   if (stroke.family === "NEON_GLOW") {
-    // 4-pass luminous neon glow matching Android InkCanvasView
-    ctx.globalCompositeOperation = isDarkMode && !hasPageBg ? "screen" : "source-over";
+    ctx.globalCompositeOperation = palette.isDark && !hasPageBg ? "screen" : "source-over";
     buildSmoothPath(ctx, stroke);
 
     ctx.strokeStyle = rgba(adapted.r, adapted.g, adapted.b, 0.16);
@@ -330,7 +381,6 @@ function drawStroke(
   }
 
   if (stroke.family === "PENCIL") {
-    // Textured graphite pencil look: base matte stroke + subtle secondary tooth pass
     ctx.strokeStyle = rgba(adapted.r, adapted.g, adapted.b, raw.a * 0.76);
     ctx.lineWidth = Math.max(1.2, stroke.size);
     buildSmoothPath(ctx, stroke);
@@ -355,7 +405,6 @@ function drawStroke(
     return;
   }
 
-  // Pressure PEN — if real stylus pressure varies across points, render pressure-weighted segments
   const pts = stroke.points;
   const hasPressureVariation =
     pts.length >= 2 &&
@@ -410,7 +459,7 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
 function drawTextBox(
   ctx: CanvasRenderingContext2D,
   tb: CanvasTextBox,
-  isDarkMode: boolean,
+  palette: PaperPalette,
   hasPageBg: boolean
 ): void {
   ctx.save();
@@ -429,14 +478,14 @@ function drawTextBox(
   }
   if (tb.isBordered) {
     const br = argbParts(tb.borderColorArgb);
-    const adaptedBorder = adaptRgbForTheme(br.r, br.g, br.b, isDarkMode, hasPageBg);
+    const adaptedBorder = adaptRgbForTheme(br.r, br.g, br.b, palette, hasPageBg);
     ctx.strokeStyle = rgba(adaptedBorder.r, adaptedBorder.g, adaptedBorder.b, br.a);
     ctx.lineWidth = 2;
     ctx.strokeRect(tb.x, tb.y, tb.width, tb.height);
   }
 
   const tc = argbParts(tb.textColorArgb);
-  const adaptedText = adaptRgbForTheme(tc.r, tc.g, tc.b, isDarkMode, hasPageBg);
+  const adaptedText = adaptRgbForTheme(tc.r, tc.g, tc.b, palette, hasPageBg);
   ctx.fillStyle = rgba(adaptedText.r, adaptedText.g, adaptedText.b, tc.a);
 
   const fontSizePx = Math.max(16, tb.fontSizeSp * 2.15);
@@ -482,10 +531,22 @@ export function renderInkPageToCanvas(
   page: ParsedInkPage,
   options: RenderOptions,
   pixelScale = 1
-): PageBounds {
-  const bounds = computePageBounds(page, options.isNotebookStyle);
-  const targetW = Math.max(1, Math.round(bounds.width * pixelScale));
-  const targetH = Math.max(1, Math.round(bounds.height * pixelScale));
+): PageGeometry {
+  const layoutMode =
+    options.notebookLayoutMode ?? (options.isNotebookStyle ? "NOTEBOOK_A4" : "INFINITE");
+  const geometry = classifyPageGeometry(page, layoutMode);
+  const palette = getPaperPalette(options.theme);
+
+  // Cap backing buffer safely for Retina sharpness without OOM on huge infinite sheets
+  const maxBackingSide = 3600;
+  const clampedScale = Math.min(
+    pixelScale,
+    maxBackingSide / Math.max(geometry.width, geometry.height)
+  );
+  const effectiveScale = Math.max(0.25, clampedScale);
+
+  const targetW = Math.max(1, Math.round(geometry.width * effectiveScale));
+  const targetH = Math.max(1, Math.round(geometry.height * effectiveScale));
 
   if (canvas.width !== targetW || canvas.height !== targetH) {
     canvas.width = targetW;
@@ -493,35 +554,37 @@ export function renderInkPageToCanvas(
   }
 
   const ctx = canvas.getContext("2d");
-  if (!ctx) return bounds;
+  if (!ctx) return geometry;
 
   ctx.save();
-  ctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
-  ctx.translate(-bounds.minX, -bounds.minY);
+  ctx.setTransform(effectiveScale, 0, 0, effectiveScale, 0, 0);
+  ctx.translate(-geometry.minX, -geometry.minY);
 
-  const isDark = options.isDarkMode;
-  const pageBgColor = isDark ? "#18191D" : "#FCFAF6";
-  ctx.fillStyle = pageBgColor;
-  ctx.fillRect(bounds.minX, bounds.minY, bounds.width, bounds.height);
+  ctx.fillStyle = palette.paperBg;
+  ctx.fillRect(geometry.minX, geometry.minY, geometry.width, geometry.height);
 
-  // Separate background PDF/photo sheets from floating images
   const sortedImages = [...page.images].sort((a, b) => a.zIndex - b.zIndex);
   const bgImages = sortedImages.filter((img) => img.type === "page_bg");
   const fgImages = sortedImages.filter((img) => img.type !== "page_bg");
   const hasPageBg = bgImages.length > 0;
 
-  // Draw paper template lines (suppressed if an imported PDF/photo covers the whole page)
   if (!hasPageBg) {
-    drawPaperTemplate(ctx, page.template, bounds.width, bounds.height, isDark, options.isNotebookStyle);
+    drawPaperTemplate(ctx, page.template, geometry, palette, options.isNotebookStyle && !geometry.isInfinite);
   }
 
-  // Draw embedded PDF / photo page backgrounds under all ink strokes
+  // Embedded PDF / photo page backgrounds under all ink strokes
   for (const img of bgImages) {
     const el = options.loadedImages.get(img.assetRef);
     if (!el) continue;
     ctx.save();
     ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(img.x, img.y, img.width, img.height);
+    if (options.dimEmbeddedPdfInDark && palette.isDark) {
+      ctx.filter =
+        options.theme === "sepia"
+          ? "brightness(0.84) sepia(0.22) contrast(0.96)"
+          : "brightness(0.86) contrast(0.96)";
+    }
     if (img.rotation) {
       const cx = img.x + img.width * 0.5;
       const cy = img.y + img.height * 0.5;
@@ -535,18 +598,19 @@ export function renderInkPageToCanvas(
   }
 
   // Physical Notebook Spine, Header Title, Page Number, and Subtle Corner Peel Tabs
-  if (options.isNotebookStyle && !hasPageBg) {
-    const spine = ctx.createLinearGradient(0, 0, 38, 0);
-    spine.addColorStop(0, isDark ? "rgba(0,0,0,0.27)" : "rgba(0,0,0,0.14)");
+  if (options.isNotebookStyle && !geometry.isInfinite && !hasPageBg) {
+    const spine = ctx.createLinearGradient(0, 0, 56, 0);
+    spine.addColorStop(0, palette.spineDark);
+    spine.addColorStop(0.55, "rgba(0,0,0,0.03)");
     spine.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = spine;
-    ctx.fillRect(0, 0, 38, bounds.height);
+    ctx.fillRect(0, 0, 56, geometry.height);
 
-    ctx.strokeStyle = isDark ? "rgba(245,158,11,0.27)" : "rgba(180,83,9,0.20)";
+    ctx.strokeStyle = palette.headerRule;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(88, 108);
-    ctx.lineTo(bounds.width - 88, 108);
+    ctx.lineTo(geometry.width - 88, 108);
     ctx.stroke();
 
     if (options.pageTitle) {
@@ -554,7 +618,7 @@ export function renderInkPageToCanvas(
         options.pageTitle.length > 56
           ? `${options.pageTitle.slice(0, 54)}…`
           : options.pageTitle;
-      ctx.fillStyle = isDark ? "rgba(203,213,225,0.58)" : "rgba(104,93,78,0.62)";
+      ctx.fillStyle = palette.headerText;
       ctx.font = "700 28px Georgia, 'Times New Roman', serif";
       ctx.textBaseline = "alphabetic";
       ctx.textAlign = "left";
@@ -562,30 +626,30 @@ export function renderInkPageToCanvas(
     }
 
     if (options.pageNumberText) {
-      ctx.fillStyle = isDark ? "rgba(148,163,184,0.52)" : "rgba(104,93,78,0.52)";
+      ctx.fillStyle = palette.footerText;
       ctx.font = "400 24px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "right";
-      ctx.fillText(options.pageNumberText, bounds.width - 92, bounds.height - 34);
+      ctx.fillText(options.pageNumberText, geometry.width - 92, geometry.height - 34);
       ctx.textAlign = "left";
     }
 
     if (options.canTurnNext) {
       const peel = 68;
-      ctx.fillStyle = "rgba(0,0,0,0.14)";
+      ctx.fillStyle = "rgba(0,0,0,0.12)";
       ctx.beginPath();
-      ctx.moveTo(bounds.width - peel, bounds.height);
-      ctx.lineTo(bounds.width, bounds.height - peel);
-      ctx.lineTo(bounds.width - peel + 10, bounds.height - peel + 10);
+      ctx.moveTo(geometry.width - peel, geometry.height);
+      ctx.lineTo(geometry.width, geometry.height - peel);
+      ctx.lineTo(geometry.width - peel + 10, geometry.height - peel + 10);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = isDark ? "#2A2D35" : "#F1EBE0";
-      ctx.strokeStyle = isDark ? "rgba(148,163,184,0.28)" : "rgba(120,113,108,0.28)";
+      ctx.fillStyle = palette.peelFill;
+      ctx.strokeStyle = palette.peelBorder;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(bounds.width - peel, bounds.height);
-      ctx.lineTo(bounds.width - peel, bounds.height - peel);
-      ctx.lineTo(bounds.width, bounds.height - peel);
+      ctx.moveTo(geometry.width - peel, geometry.height);
+      ctx.lineTo(geometry.width - peel, geometry.height - peel);
+      ctx.lineTo(geometry.width, geometry.height - peel);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -593,33 +657,42 @@ export function renderInkPageToCanvas(
 
     if (options.canTurnPrev) {
       const peel = 68;
-      ctx.fillStyle = isDark ? "#2A2D35" : "#F1EBE0";
-      ctx.strokeStyle = isDark ? "rgba(148,163,184,0.28)" : "rgba(120,113,108,0.28)";
+      ctx.fillStyle = palette.peelFill;
+      ctx.strokeStyle = palette.peelBorder;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(peel, bounds.height);
-      ctx.lineTo(peel, bounds.height - peel);
-      ctx.lineTo(0, bounds.height - peel);
+      ctx.moveTo(peel, geometry.height);
+      ctx.lineTo(peel, geometry.height - peel);
+      ctx.lineTo(0, geometry.height - peel);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     }
   }
 
-  // Subtle page number badge over imported PDF/photo pages
-  if (options.isNotebookStyle && hasPageBg && options.pageNumberText) {
+  // Subtle origin guide box on Infinite pages so the initial A4 zone stays legible
+  if (geometry.isInfinite && !hasPageBg) {
     ctx.save();
-    ctx.fillStyle = "rgba(15, 23, 42, 0.58)";
-    ctx.fillRect(bounds.width - 210, bounds.height - 64, 160, 40);
-    ctx.fillStyle = "rgba(248, 250, 252, 0.92)";
-    ctx.font = "600 22px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    ctx.fillText(options.pageNumberText, bounds.width - 66, bounds.height - 44);
+    ctx.setLineDash([14, 14]);
+    ctx.strokeStyle = palette.margin;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, A4_WIDTH, A4_HEIGHT);
     ctx.restore();
   }
 
-  // Draw floating images
+  if (options.isNotebookStyle && hasPageBg && options.pageNumberText) {
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 30, 0.62)";
+    ctx.fillRect(geometry.width - 210, geometry.height - 64, 160, 40);
+    ctx.fillStyle = "rgba(248, 250, 252, 0.94)";
+    ctx.font = "600 22px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(options.pageNumberText, geometry.width - 66, geometry.height - 44);
+    ctx.restore();
+  }
+
+  // Floating images
   for (const img of fgImages) {
     const el = options.loadedImages.get(img.assetRef);
     if (!el) continue;
@@ -636,31 +709,28 @@ export function renderInkPageToCanvas(
     ctx.restore();
   }
 
-  // Pass 1: Highlighter strokes strictly beneath ink strokes
+  // Pass 1: Highlighter beneath ink
   for (const s of page.strokes) {
     if (s.family === "HIGHLIGHTER") {
-      drawStroke(ctx, s, isDark, hasPageBg);
+      drawStroke(ctx, s, palette, hasPageBg);
     }
   }
-
-  // Pass 2: Pen, Marker, Pencil & Neon Glow strokes
+  // Pass 2: Pen, Marker, Pencil & Neon Glow
   for (const s of page.strokes) {
     if (s.family !== "HIGHLIGHTER") {
-      drawStroke(ctx, s, isDark, hasPageBg);
+      drawStroke(ctx, s, palette, hasPageBg);
     }
   }
-
-  // Pass 3: Text Boxes sorted by zIndex
+  // Pass 3: Text boxes
   const sortedTbs = [...page.textBoxes].sort((a, b) => a.zIndex - b.zIndex);
   for (const tb of sortedTbs) {
-    drawTextBox(ctx, tb, isDark, hasPageBg);
+    drawTextBox(ctx, tb, palette, hasPageBg);
   }
 
-  // Crisp sheet boundary border
-  ctx.strokeStyle = isDark ? "rgba(255,255,255,0.20)" : "rgba(0,0,0,0.16)";
+  ctx.strokeStyle = palette.border;
   ctx.lineWidth = 3;
-  ctx.strokeRect(bounds.minX, bounds.minY, bounds.width, bounds.height);
+  ctx.strokeRect(geometry.minX, geometry.minY, geometry.width, geometry.height);
 
   ctx.restore();
-  return bounds;
+  return geometry;
 }

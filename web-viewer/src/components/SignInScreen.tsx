@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { BookOpen, FolderOpen, Lock, Moon, ShieldCheck, Sun, Zap } from "lucide-react";
+import { BookOpen, FolderOpen, Lock, ShieldCheck, Zap } from "lucide-react";
 import { APP_VERSION, GOOGLE_WEB_CLIENT_ID, getRuntimeLabel } from "../platform/config";
+import type { ThemeId } from "../types/models";
 import { InkFlowLogo } from "./InkFlowLogo";
+import { ThemeSwitcher } from "./ThemeSwitcher";
 
 interface SignInScreenProps {
-  isDarkMode: boolean;
-  onToggleTheme: () => void;
+  theme: ThemeId;
+  onChangeTheme: (theme: ThemeId) => void;
   onCredential: (idToken: string) => void;
   onOpenArchive: (file: File) => void;
   errorMessage: string | null;
@@ -13,13 +15,14 @@ interface SignInScreenProps {
 }
 
 export const SignInScreen: React.FC<SignInScreenProps> = ({
-  isDarkMode,
-  onToggleTheme,
+  theme,
+  onChangeTheme,
   onCredential,
   onOpenArchive,
   errorMessage,
   expiredEmail,
 }) => {
+  const isDarkTheme = theme !== "paper";
   const gsiContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [gsiReady, setGsiReady] = useState(false);
@@ -59,7 +62,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
 
         gsiContainerRef.current.innerHTML = "";
         gsi.renderButton(gsiContainerRef.current, {
-          theme: isDarkMode ? "filled_black" : "outline",
+          theme: isDarkTheme ? "filled_black" : "outline",
           size: "large",
           text: "continue_with",
           shape: "pill",
@@ -77,7 +80,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isDarkMode, onCredential]);
+  }, [isDarkTheme, onCredential]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -87,15 +90,9 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
 
   return (
     <div className="signin-shell">
-      <button
-        type="button"
-        className="glass-icon-btn signin-theme-btn"
-        onClick={onToggleTheme}
-        title={isDarkMode ? "Switch to Light Glass" : "Switch to Dark Glass"}
-        aria-label="Toggle theme"
-      >
-        {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
-      </button>
+      <div className="signin-theme-btn">
+        <ThemeSwitcher theme={theme} onChangeTheme={onChangeTheme} compact />
+      </div>
 
       <div className="signin-card glass-panel">
         <div className="signin-brand">

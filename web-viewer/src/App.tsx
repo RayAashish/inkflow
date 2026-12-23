@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookIndexView } from "./components/BookIndexView";
-import { PageReader } from "./components/PageReader";
+import { PageReader, type CachedPagePayload } from "./components/PageReader";
 import { SignInScreen } from "./components/SignInScreen";
 import { StudyHub } from "./components/StudyHub";
 import { loadArchiveFile, parseInkPage } from "./ink/pageSerializer";
 import { defaultStorage } from "./platform/storage";
 import { decodeGoogleIdToken, ReadOnlySyncClient, SyncApiError } from "./sync/syncClient";
 import type {
+  EyeComfortLevel,
   GoogleUserSession,
   LiveConnectionState,
   LoadedArchiveData,
-  ParsedInkPage,
+  ReadingModeStyle,
   SyncLibrarySnapshot,
   SyncQuotaStatus,
+  ThemeId,
 } from "./types/models";
 
 type ActiveView =
@@ -20,7 +22,13 @@ type ActiveView =
   | { kind: "index"; notebookId: string }
   | { kind: "reader"; notebookId: string; pageId: string };
 
-const THEME_STORAGE_KEY = "inkflow-reader-theme";
+const THEME_STORAGE_KEY = "inkflow-reader-theme-v2";
+const EYE_STORAGE_KEY = "inkflow-eye-comfort";
+const MODE_STORAGE_KEY = "inkflow-reading-mode-style";
+const DIM_PDF_STORAGE_KEY = "inkflow-dim-pdf-dark";
+const RESUME_MAP_KEY = "inkflow-resume-map";
+
+const EYE_ORDER: EyeComfortLevel[] = ["off", "gentle", "warm", "reading"];
 
 function guessMimeType(assetRef: string): string {
   const lower = assetRef.toLowerCase();
@@ -44,6 +52,15 @@ async function bytesToImageElement(bytes: Uint8Array, assetRef: string): Promise
   });
 }
 
+function loadSavedJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export const App: React.FC = () => {
   const syncClientRef = useRef<ReadOnlySyncClient | null>(null);
   if (!syncClientRef.current) {
@@ -51,12 +68,29 @@ export const App: React.FC = () => {
   }
   const syncClient = syncClientRef.current;
 
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+  const [theme, setTheme] = useState<ThemeId>(() => {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "dark") return true;
-    if (saved === "light") return false;
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+    if (saved === "paper" || saved === "sepia" || saved === "night") return saved;
+    return "night";
   });
+
+  const [eyeComfort, setEyeComfort] = useState<EyeComfortLevel>(() => {
+    const saved = localStorage.getItem(EYE_STORAGE_KEY) as EyeComfortLevel | null;
+    return saved && EYE_ORDER.includes(saved) ? saved : "off";
+  });
+
+  const [readingModeStyle, setReadingModeStyle] = useState<ReadingModeStyle>(() => {
+    const saved = localStorage.getItem(MODE_STORAGE_KEY);
+    return saved === "page" ? "page" : "scroll";
+  });
+
+  const [dimPdfInDark, setDimPdfInDark] = useState<boolean>(() => {
+    return localStorage.getItem(DIM_PDF_STORAGE_KEY) !== "false";
+  });
+
+  const [resumeMap, setResumeMap] = useState<Record<string, string>>(() =>
+    loadSavedJson<Record<string, string>>(RESUME_MAP_KEY, {})
+  );
 
   const [session, setSession] = useState<GoogleUserSession | null>(null);
   const [expiredEmail, setExpiredEmail] = useState<string | null>(null);
@@ -72,33 +106,87 @@ export const App: React.FC = () => {
 
   const [folderStack, setFolderStack] = useState<string[]>([]);
   const [activeView, setActiveView] = useState<ActiveView>({ kind: "hub" });
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const allowNextPopRef = useRef(false);
+
   const activeViewRef = useRef<ActiveView>(activeView);
   useEffect(() => {
     activeViewRef.current = activeView;
   }, [activeView]);
 
-  // Active page state
-  const [parsedPage, setParsedPage] = useState<ParsedInkPage | null>(null);
-  const [loadedImages, setLoadedImages] = useState<Map<string, HTMLImageElement>>(new Map());
-  const [isLoadingPage, setIsLoadingPage] = useState(false);
-  const [pageError, setPageError] = useState<string | null>(null);
-  const [pageLoadNonce, setPageLoadNonce] = useState(0);
+  // Multi-page decoded memory cache for instant 0ms turns & Scroll PDF stack
+  const pageCacheRef = useRef<Map<string, { payload: CachedPagePayload; urls: string[] }>>(new Map());
+  const inflightRef = useRef<Map<string, Promise<CachedPagePayload>>>(new Map());
+  const [pageCacheVersion, setPageCacheVersion] = useState(0);
 
-  // Apply theme attribute to <html>
+  // Persist visual preferences
   useEffect(() => {
-    document.documentElement.dataset.theme = isDarkMode ? "dark" : "light";
-    localStorage.setItem(THEME_STORAGE_KEY, isDarkMode ? "dark" : "light");
-  }, [isDarkMode]);
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  }, [theme]);
 
-  // Revoke object URLs when changing images
-  const prevImageUrlsRef = useRef<string[]>([]);
   useEffect(() => {
+    localStorage.setItem(EYE_STORAGE_KEY, eyeComfort);
+  }, [eyeComfort]);
+
+  useEffect(() => {
+    localStorage.setItem(MODE_STORAGE_KEY, readingModeStyle);
+  }, [readingModeStyle]);
+
+  useEffect(() => {
+    localStorage.setItem(DIM_PDF_STORAGE_KEY, String(dimPdfInDark));
+  }, [dimPdfInDark]);
+
+  useEffect(() => {
+    localStorage.setItem(RESUME_MAP_KEY, JSON.stringify(resumeMap));
+  }, [resumeMap]);
+
+  const cycleEyeComfort = useCallback(() => {
+    setEyeComfort((prev) => EYE_ORDER[(EYE_ORDER.indexOf(prev) + 1) % EYE_ORDER.length]);
+  }, []);
+
+  // Revoke object URLs on full unmount
+  useEffect(() => {
+    const cache = pageCacheRef.current;
     return () => {
-      for (const u of prevImageUrlsRef.current) URL.revokeObjectURL(u);
+      for (const entry of cache.values()) {
+        for (const u of entry.urls) URL.revokeObjectURL(u);
+      }
+      cache.clear();
     };
   }, []);
 
-  // Boot: restore cached session & IndexedDB snapshot immediately for instant load
+  // Accidental back-swipe / browser-Back protection while reading
+  useEffect(() => {
+    if (!session && !archive) return;
+
+    window.history.pushState({ inkflowGuard: true }, "");
+    const onPopState = () => {
+      if (allowNextPopRef.current) {
+        allowNextPopRef.current = false;
+        return;
+      }
+      // Re-push sentinel immediately so site stays open, then ask cleanly!
+      window.history.pushState({ inkflowGuard: true }, "");
+      setShowLeaveConfirm(true);
+    };
+
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (activeViewRef.current.kind === "reader") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [session, archive]);
+
+  // Boot: restore cached session & IndexedDB snapshot immediately
   useEffect(() => {
     let active = true;
     (async () => {
@@ -108,9 +196,7 @@ export const App: React.FC = () => {
       ]);
       if (!active) return;
 
-      if (cached.snapshot) {
-        setSnapshot(cached.snapshot);
-      }
+      if (cached.snapshot) setSnapshot(cached.snapshot);
 
       if (savedSession) {
         const isExpired = savedSession.expMs > 0 && savedSession.expMs - Date.now() < 60_000;
@@ -129,6 +215,16 @@ export const App: React.FC = () => {
     };
   }, [syncClient]);
 
+  const invalidateCachedPage = useCallback((notebookId: string, pageId: string) => {
+    const key = `${notebookId}/${pageId}`;
+    const existing = pageCacheRef.current.get(key);
+    if (existing) {
+      for (const u of existing.urls) URL.revokeObjectURL(u);
+      pageCacheRef.current.delete(key);
+      setPageCacheVersion((v) => v + 1);
+    }
+  }, []);
+
   const performSync = useCallback(
     async (forceLibrary = false) => {
       if (!session || archive) return;
@@ -145,7 +241,7 @@ export const App: React.FC = () => {
 
         if (q.guardTriggered) {
           setConnectionState("guard_paused");
-          setSyncError("Cloudflare $0.00 Free-Tier Guard paused live reads for this month. Showing cached notes.");
+          setSyncError("Cloudflare $0.00 Free-Tier Guard paused live reads. Showing cached notes.");
         }
 
         const libChanged =
@@ -158,17 +254,12 @@ export const App: React.FC = () => {
           if (freshSnap) setSnapshot(freshSnap);
         }
 
-        // If viewing a page whose binary changed remotely, reload it seamlessly
-        if (activeView.kind === "reader") {
-          const pageKey = `pages/${activeView.notebookId}/${activeView.pageId}.inkpage`;
-          if (changes.changes.some((c) => c.obj_key === pageKey)) {
-            setPageLoadNonce((n) => n + 1);
-          }
+        for (const ch of changes.changes) {
+          const m = ch.obj_key.match(/^pages\/([^/]+)\/([^/]+)\.inkpage$/);
+          if (m) invalidateCachedPage(m[1], m[2]);
         }
 
-        if (!q.guardTriggered) {
-          setConnectionState("live");
-        }
+        if (!q.guardTriggered) setConnectionState("live");
       } catch (err) {
         if (err instanceof SyncApiError) {
           if (err.status === 401) {
@@ -196,10 +287,9 @@ export const App: React.FC = () => {
         setIsRefreshing(false);
       }
     },
-    [session, archive, syncClient, snapshot, activeView]
+    [session, archive, syncClient, snapshot, invalidateCachedPage]
   );
 
-  // Start initial sync & live WebSocket delta stream once signed in
   useEffect(() => {
     if (!session || archive) return;
     void performSync(false);
@@ -215,16 +305,13 @@ export const App: React.FC = () => {
       },
       onDelta: (msg) => {
         if (!msg.objKey) return;
-        const currentView = activeViewRef.current;
         if (msg.objKey === "meta/library.json") {
           void syncClient.fetchLibrarySnapshot(true).then((fresh) => {
             if (fresh) setSnapshot(fresh);
           });
-        } else if (
-          currentView.kind === "reader" &&
-          msg.objKey === `pages/${currentView.notebookId}/${currentView.pageId}.inkpage`
-        ) {
-          setPageLoadNonce((n) => n + 1);
+        } else {
+          const m = msg.objKey.match(/^pages\/([^/]+)\/([^/]+)\.inkpage$/);
+          if (m) invalidateCachedPage(m[1], m[2]);
         }
       },
     });
@@ -233,22 +320,28 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.idToken, archive]);
 
-  // Load binary .inkpage & embedded assets when entering Reader view
-  useEffect(() => {
-    if (activeView.kind !== "reader") {
-      setParsedPage(null);
-      setPageError(null);
-      return;
-    }
+  const activeNotebookId = activeView.kind !== "hub" ? activeView.notebookId : null;
 
-    let cancelled = false;
-    const { notebookId, pageId } = activeView;
-    const canonicalKey = `pages/${notebookId}/${pageId}.inkpage`;
+  const getCachedPage = useCallback(
+    (pageId: string): CachedPagePayload | null => {
+      if (!activeNotebookId) return null;
+      return pageCacheRef.current.get(`${activeNotebookId}/${pageId}`)?.payload ?? null;
+    },
+    [activeNotebookId]
+  );
 
-    (async () => {
-      setIsLoadingPage(true);
-      setPageError(null);
-      try {
+  const loadPageData = useCallback(
+    async (pageId: string): Promise<CachedPagePayload> => {
+      if (!activeNotebookId) throw new Error("No active notebook selected.");
+      const cacheKey = `${activeNotebookId}/${pageId}`;
+      const existing = pageCacheRef.current.get(cacheKey);
+      if (existing) return existing.payload;
+
+      const inflight = inflightRef.current.get(cacheKey);
+      if (inflight) return inflight;
+
+      const promise = (async () => {
+        const canonicalKey = `pages/${activeNotebookId}/${pageId}.inkpage`;
         let bytes: Uint8Array | null = null;
         if (archive) {
           bytes = archive.pagesByKey.get(canonicalKey) ?? null;
@@ -266,16 +359,13 @@ export const App: React.FC = () => {
         }
 
         const parsed = await parseInkPage(bytes);
-        if (cancelled) return;
-        setParsedPage(parsed);
+        const images = new Map<string, HTMLImageElement>();
+        const urls: string[] = [];
 
-        // Load all embedded CanvasImage / page_bg assets in parallel
-        const nextMap = new Map<string, HTMLImageElement>();
-        const newUrls: string[] = [];
         await Promise.all(
           parsed.images.map(async (img) => {
             try {
-              const assetKey = `assets/${notebookId}/${img.assetRef}`;
+              const assetKey = `assets/${activeNotebookId}/${img.assetRef}`;
               let assetBytes: Uint8Array | null = null;
               if (archive) {
                 assetBytes =
@@ -288,35 +378,43 @@ export const App: React.FC = () => {
                   syncClient.getKnownHash(assetKey)
                 );
               }
-              if (assetBytes && !cancelled) {
+              if (assetBytes) {
                 const el = await bytesToImageElement(assetBytes, img.assetRef);
-                newUrls.push(el.src);
-                nextMap.set(img.assetRef, el);
+                urls.push(el.src);
+                images.set(img.assetRef, el);
               }
             } catch {
-              // Skip missing asset gracefully so strokes still render
+              // Ignore missing asset so ink still renders
             }
           })
         );
 
-        if (!cancelled) {
-          for (const old of prevImageUrlsRef.current) URL.revokeObjectURL(old);
-          prevImageUrlsRef.current = newUrls;
-          setLoadedImages(nextMap);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setPageError(err instanceof Error ? err.message : "Failed to decode page.");
-        }
-      } finally {
-        if (!cancelled) setIsLoadingPage(false);
-      }
-    })();
+        const payload: CachedPagePayload = { parsed, images };
+        pageCacheRef.current.set(cacheKey, { payload, urls });
+        return payload;
+      })().finally(() => {
+        inflightRef.current.delete(cacheKey);
+      });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [activeView, archive, syncClient, pageLoadNonce]);
+      inflightRef.current.set(cacheKey, promise);
+      return promise;
+    },
+    [activeNotebookId, archive, syncClient]
+  );
+
+  const prefetchPage = useCallback(
+    (pageId: string) => {
+      if (!activeNotebookId) return;
+      if (pageCacheRef.current.has(`${activeNotebookId}/${pageId}`)) return;
+      void loadPageData(pageId).catch(() => {});
+    },
+    [activeNotebookId, loadPageData]
+  );
+
+  const openNotebookPage = useCallback((notebookId: string, pageId: string) => {
+    setResumeMap((prev) => ({ ...prev, [notebookId]: pageId }));
+    setActiveView({ kind: "reader", notebookId, pageId });
+  }, []);
 
   const handleGoogleCredential = useCallback(
     (idToken: string) => {
@@ -337,6 +435,10 @@ export const App: React.FC = () => {
   const handleOpenArchive = useCallback(async (file: File) => {
     try {
       const loaded = await loadArchiveFile(file);
+      for (const entry of pageCacheRef.current.values()) {
+        for (const u of entry.urls) URL.revokeObjectURL(u);
+      }
+      pageCacheRef.current.clear();
       setArchive(loaded);
       setAuthError(null);
       setSyncError(null);
@@ -351,6 +453,10 @@ export const App: React.FC = () => {
 
   const handleSignOut = useCallback(async () => {
     window.google?.accounts?.id?.disableAutoSelect();
+    for (const entry of pageCacheRef.current.values()) {
+      for (const u of entry.urls) URL.revokeObjectURL(u);
+    }
+    pageCacheRef.current.clear();
     setArchive(null);
     setSession(null);
     setQuota(null);
@@ -378,97 +484,152 @@ export const App: React.FC = () => {
     return activeSnapshot.folders.find((f) => f.folderId === activeNotebook.folderId)?.name ?? null;
   }, [activeSnapshot, activeNotebook]);
 
+  const eyeOverlayEl =
+    eyeComfort !== "off" ? (
+      <div className={`eye-comfort-overlay eye-level-${eyeComfort}`} aria-hidden="true" />
+    ) : null;
+
   if (!bootDone) {
     return (
       <div className="signin-shell">
         <div className="gsi-loading">Starting InkFlow Reader…</div>
+        {eyeOverlayEl}
       </div>
     );
   }
 
   if (!session && !archive) {
     return (
-      <SignInScreen
-        isDarkMode={isDarkMode}
-        onToggleTheme={() => setIsDarkMode((v) => !v)}
-        onCredential={handleGoogleCredential}
-        onOpenArchive={(file) => void handleOpenArchive(file)}
-        errorMessage={authError}
-        expiredEmail={expiredEmail}
-      />
+      <>
+        <SignInScreen
+          theme={theme}
+          onChangeTheme={setTheme}
+          onCredential={handleGoogleCredential}
+          onOpenArchive={(file) => void handleOpenArchive(file)}
+          errorMessage={authError}
+          expiredEmail={expiredEmail}
+        />
+        {eyeOverlayEl}
+      </>
     );
   }
-
-  if (activeView.kind === "index" && activeNotebook) {
-    return (
-      <BookIndexView
-        notebook={activeNotebook}
-        subjectTitle={activeSubjectTitle}
-        pages={activeNotebookPages}
-        activePageId={activeNotebookPages[activeNotebook.lastPageIndex]?.pageId ?? null}
-        isDarkMode={isDarkMode}
-        onToggleTheme={() => setIsDarkMode((v) => !v)}
-        onBackToLibrary={() => setActiveView({ kind: "hub" })}
-        onOpenPage={(pageId) =>
-          setActiveView({ kind: "reader", notebookId: activeNotebook.notebookId, pageId })
-        }
-      />
-    );
-  }
-
-  if (activeView.kind === "reader" && activeNotebook) {
-    return (
-      <PageReader
-        notebook={activeNotebook}
-        pages={activeNotebookPages}
-        activePageId={activeView.pageId}
-        parsedPage={parsedPage}
-        loadedImages={loadedImages}
-        isLoadingPage={isLoadingPage}
-        pageError={pageError}
-        connectionState={connectionState}
-        isArchiveMode={Boolean(archive)}
-        isDarkMode={isDarkMode}
-        onToggleTheme={() => setIsDarkMode((v) => !v)}
-        onBackToLibrary={() => setActiveView({ kind: "hub" })}
-        onOpenIndex={() => setActiveView({ kind: "index", notebookId: activeNotebook.notebookId })}
-        onNavigatePage={(pageId) =>
-          setActiveView({ kind: "reader", notebookId: activeNotebook.notebookId, pageId })
-        }
-        onRetryLoad={() => setPageLoadNonce((n) => n + 1)}
-      />
-    );
-  }
-
-  const displaySnapshot: SyncLibrarySnapshot = activeSnapshot ?? {
-    version: 1,
-    updatedAt: Date.now(),
-    deviceId: "",
-    folders: [],
-    notebooks: [],
-    pages: [],
-  };
 
   return (
-    <StudyHub
-      snapshot={displaySnapshot}
-      session={session}
-      archiveSourceName={archive?.sourceName ?? null}
-      connectionState={connectionState}
-      quota={quota}
-      isDarkMode={isDarkMode}
-      isRefreshing={isRefreshing}
-      syncError={syncError}
-      folderStack={folderStack}
-      onFolderStackChange={setFolderStack}
-      onToggleTheme={() => setIsDarkMode((v) => !v)}
-      onRefresh={() => void performSync(true)}
-      onOpenArchive={(file) => void handleOpenArchive(file)}
-      onSignOut={() => void handleSignOut()}
-      onOpenNotebookPage={(notebookId, pageId) =>
-        setActiveView({ kind: "reader", notebookId, pageId })
-      }
-      onOpenNotebookIndex={(notebookId) => setActiveView({ kind: "index", notebookId })}
-    />
+    <>
+      {activeView.kind === "index" && activeNotebook ? (
+        <BookIndexView
+          notebook={activeNotebook}
+          subjectTitle={activeSubjectTitle}
+          pages={activeNotebookPages}
+          activePageId={resumeMap[activeNotebook.notebookId] ?? activeNotebookPages[activeNotebook.lastPageIndex]?.pageId ?? null}
+          theme={theme}
+          eyeComfort={eyeComfort}
+          onChangeTheme={setTheme}
+          onCycleEyeComfort={cycleEyeComfort}
+          onBackToLibrary={() => setActiveView({ kind: "hub" })}
+          onOpenPage={(pageId) => openNotebookPage(activeNotebook.notebookId, pageId)}
+        />
+      ) : activeView.kind === "reader" && activeNotebook ? (
+        <PageReader
+          notebook={activeNotebook}
+          pages={activeNotebookPages}
+          activePageId={activeView.pageId}
+          theme={theme}
+          eyeComfort={eyeComfort}
+          readingModeStyle={readingModeStyle}
+          dimPdfInDark={dimPdfInDark}
+          connectionState={connectionState}
+          isArchiveMode={Boolean(archive)}
+          pageCacheVersion={pageCacheVersion}
+          loadPageData={loadPageData}
+          getCachedPage={getCachedPage}
+          prefetchPage={prefetchPage}
+          onChangeTheme={setTheme}
+          onCycleEyeComfort={cycleEyeComfort}
+          onChangeReadingMode={setReadingModeStyle}
+          onToggleDimPdf={() => setDimPdfInDark((v) => !v)}
+          onBackToLibrary={() => setActiveView({ kind: "hub" })}
+          onOpenIndex={() => setActiveView({ kind: "index", notebookId: activeNotebook.notebookId })}
+          onActivePageChange={(pageId) => openNotebookPage(activeNotebook.notebookId, pageId)}
+        />
+      ) : (
+        <StudyHub
+          snapshot={
+            activeSnapshot ?? {
+              version: 1,
+              updatedAt: Date.now(),
+              deviceId: "",
+              folders: [],
+              notebooks: [],
+              pages: [],
+            }
+          }
+          session={session}
+          archiveSourceName={archive?.sourceName ?? null}
+          connectionState={connectionState}
+          quota={quota}
+          theme={theme}
+          eyeComfort={eyeComfort}
+          isRefreshing={isRefreshing}
+          syncError={syncError}
+          folderStack={folderStack}
+          onFolderStackChange={setFolderStack}
+          onChangeTheme={setTheme}
+          onCycleEyeComfort={cycleEyeComfort}
+          onRefresh={() => void performSync(true)}
+          onOpenArchive={(file) => void handleOpenArchive(file)}
+          onSignOut={() => void handleSignOut()}
+          onOpenNotebookPage={openNotebookPage}
+          onOpenNotebookIndex={(notebookId) => setActiveView({ kind: "index", notebookId })}
+          resumeMap={resumeMap}
+        />
+      )}
+
+      {/* Accidental Back-Swipe / Exit Confirmation Modal */}
+      {showLeaveConfirm && (
+        <div className="modal-backdrop" onClick={() => setShowLeaveConfirm(false)}>
+          <div className="modal-card glass-panel" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true">
+            <h3>{activeView.kind === "hub" ? "Leave InkFlow Reader?" : "Leave reading session?"}</h3>
+            <p className="muted-sm">
+              You triggered a browser back gesture. Do you want to stay on this page, return to Library, or exit the site?
+            </p>
+            <div className="modal-actions modal-actions-wrap">
+              <button
+                type="button"
+                className="btn-primary-accent"
+                onClick={() => setShowLeaveConfirm(false)}
+              >
+                Stay Here
+              </button>
+              {activeView.kind !== "hub" && (
+                <button
+                  type="button"
+                  className="btn-secondary-glass"
+                  onClick={() => {
+                    setShowLeaveConfirm(false);
+                    setActiveView({ kind: "hub" });
+                  }}
+                >
+                  Go to Library
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-danger-ghost"
+                onClick={() => {
+                  setShowLeaveConfirm(false);
+                  allowNextPopRef.current = true;
+                  window.history.go(-2);
+                }}
+              >
+                Leave Site
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {eyeOverlayEl}
+    </>
   );
 };
