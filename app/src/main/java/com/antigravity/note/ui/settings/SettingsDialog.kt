@@ -77,13 +77,15 @@ fun SettingsDialog(
     onApplySettings: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    // Obsidian & Gold luxury palette (Zero Blue)
-    val velvetObsidian = Color(0xFF0E0F13)
-    val imperialAmber = Color(0xFFF59E0B)
-    val moltenGold = Color(0xFFFDE68A)
-    val cardBackground = Color(0xFF181920)
-    val textPrimary = Color(0xFFF3F4F6)
-    val textSecondary = Color(0xFF9CA3AF)
+    // Adaptive Light & Dark palette matching app theme
+    val velvetObsidian = if (isDarkMode) Color(0xFF0E0F13) else Color(0xFFFAF6F0)
+    val imperialAmber = if (isDarkMode) Color(0xFFF59E0B) else Color(0xFFB45309)
+    val moltenGold = if (isDarkMode) Color(0xFFFDE68A) else Color(0xFF78350F)
+    val cardBackground = if (isDarkMode) Color(0xFF181920) else Color(0xFFFFFFFF)
+    val textPrimary = if (isDarkMode) Color(0xFFF3F4F6) else Color(0xFF111827)
+    val textSecondary = if (isDarkMode) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+
+    var recentLimit by remember { mutableStateOf(appSettings.recentNotebooksLimit) }
 
     var userName by remember { mutableStateOf(appSettings.userName) }
     var userBio by remember { mutableStateOf(appSettings.userBio) }
@@ -609,6 +611,49 @@ fun SettingsDialog(
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
+
+                // Appearance & Hub Recent Limit Section
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = cardBackground),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, imperialAmber.copy(alpha = 0.22f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Theme (Light / Dark Mode)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = textPrimary)
+                                Text(if (isDarkMode) "Dark obsidian mode active" else "Light paper mode active", fontSize = 11.sp, color = textSecondary)
+                            }
+                            Switch(
+                                checked = isDarkMode,
+                                onCheckedChange = { onToggleDarkMode(it) }
+                            )
+                        }
+                        androidx.compose.material3.HorizontalDivider(color = imperialAmber.copy(alpha = 0.14f))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Study Hub Recent Notebooks", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = textPrimary)
+                                Text("$recentLimit (default 1)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = imperialAmber)
+                            }
+                            Slider(
+                                value = recentLimit.toFloat(),
+                                onValueChange = {
+                                    val next = it.toInt().coerceIn(1, 20)
+                                    recentLimit = next
+                                    appSettings.recentNotebooksLimit = next
+                                },
+                                valueRange = 1f..20f,
+                                steps = 18
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // Done Button
                 Button(

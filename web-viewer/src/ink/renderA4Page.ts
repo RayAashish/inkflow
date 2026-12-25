@@ -195,44 +195,92 @@ function drawPaperTemplate(
   }
 
   if (template === "GRID") {
-    const g = MATH_GRID_SPACING;
+    const g = 48;
     const startX = Math.floor(minX / g) * g;
-    const startY = Math.floor(minY / g) * g;
+    const startY = Math.ceil(topGridStart / g) * g;
     ctx.strokeStyle = palette.gridMinor;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     for (let y = startY; y < bottomGridEnd; y += g) {
-      const idx = Math.round(y / g);
-      if (y >= topGridStart - g * 0.5 && idx % 5 !== 0) {
-        ctx.moveTo(minX, y);
-        ctx.lineTo(maxX, y);
-      }
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
     }
     for (let x = startX; x < maxX; x += g) {
-      if (Math.round(x / g) % 5 !== 0) {
-        ctx.moveTo(x, minY);
-        ctx.lineTo(x, maxY);
-      }
+      ctx.moveTo(x, isNotebookStyle ? startY - g : minY);
+      ctx.lineTo(x, bottomGridEnd);
+    }
+    ctx.stroke();
+    return;
+  }
+
+  if (template === "COORDINATE_GRAPH") {
+    const unitPx = 80;
+    const subTop = isNotebookStyle ? Math.ceil(topGridStart / unitPx) * unitPx : minY;
+    const originX = Math.round(((minX + maxX) * 0.5) / unitPx) * unitPx;
+    const originY = Math.round(((subTop + bottomGridEnd) * 0.5) / unitPx) * unitPx;
+    ctx.strokeStyle = palette.gridMinor;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let y = subTop; y < bottomGridEnd; y += unitPx) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
+    }
+    for (let x = Math.floor(minX / unitPx) * unitPx; x < maxX; x += unitPx) {
+      ctx.moveTo(x, subTop);
+      ctx.lineTo(x, bottomGridEnd);
     }
     ctx.stroke();
 
-    ctx.strokeStyle = palette.gridMajor;
-    ctx.lineWidth = 1.95;
+    const axisColor = palette.isDark ? "rgba(226,232,240,0.88)" : "rgba(17,24,39,0.9)";
+    ctx.strokeStyle = axisColor;
+    ctx.fillStyle = axisColor;
+    ctx.lineWidth = 3.2;
+    const pad = 42;
+    const xStart = minX + pad;
+    const xEnd = maxX - pad;
+    const yStart = subTop + pad;
+    const yEnd = bottomGridEnd - pad;
+
     ctx.beginPath();
-    for (let y = startY; y < bottomGridEnd; y += g) {
-      const idx = Math.round(y / g);
-      if (y >= topGridStart - g * 0.5 && idx % 5 === 0) {
-        ctx.moveTo(minX, y);
-        ctx.lineTo(maxX, y);
-      }
-    }
-    for (let x = startX; x < maxX; x += g) {
-      if (Math.round(x / g) % 5 === 0) {
-        ctx.moveTo(x, minY);
-        ctx.lineTo(x, maxY);
-      }
-    }
+    ctx.moveTo(xStart, originY);
+    ctx.lineTo(xEnd, originY);
+    ctx.moveTo(xEnd - 18, originY - 10);
+    ctx.lineTo(xEnd, originY);
+    ctx.lineTo(xEnd - 18, originY + 10);
+    ctx.moveTo(originX, yStart);
+    ctx.lineTo(originX, yEnd);
+    ctx.moveTo(originX - 10, yStart + 18);
+    ctx.lineTo(originX, yStart);
+    ctx.lineTo(originX + 10, yStart + 18);
     ctx.stroke();
+
+    ctx.font = "700 32px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("X", xEnd - 12, originY - 22);
+    ctx.textAlign = "left";
+    ctx.fillText("Y", originX + 18, yStart + 24);
+
+    ctx.font = "500 22px Inter, sans-serif";
+    ctx.textAlign = "center";
+    for (let u = Math.ceil((xStart + 24 - originX) / unitPx); u <= Math.floor((xEnd - 40 - originX) / unitPx); u++) {
+      if (u === 0) continue;
+      const tx = originX + u * unitPx;
+      ctx.beginPath();
+      ctx.moveTo(tx, originY - 8);
+      ctx.lineTo(tx, originY + 8);
+      ctx.stroke();
+      ctx.fillText(String(u), tx, originY + 32);
+    }
+    ctx.textAlign = "right";
+    for (let u = -Math.floor((yEnd - 24 - originY) / unitPx); u <= Math.floor((originY - yStart - 32) / unitPx); u++) {
+      if (u === 0) continue;
+      const ty = originY - u * unitPx;
+      ctx.beginPath();
+      ctx.moveTo(originX - 8, ty);
+      ctx.lineTo(originX + 8, ty);
+      ctx.stroke();
+      ctx.fillText(String(u), originX - 16, ty + 8);
+    }
     return;
   }
 

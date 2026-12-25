@@ -320,4 +320,9 @@ class AppSettings(context: Context) {
     var is1to1AspectLocked: Boolean
         get() = prefs.getBoolean("is_1to1_aspect_locked", false)
         set(value) = prefs.edit().putBoolean("is_1to1_aspect_locked", value).apply()
+
+    // Number of notebooks displayed in Study Hub "Recent" section (1..20, default 1)
+    var recentNotebooksLimit: Int
+        get() = prefs.getInt("recent_notebooks_limit", 1).coerceIn(1, 20)
+        set(value) = prefs.edit().putInt("recent_notebooks_limit", value.coerceIn(1, 20)).apply()
 }

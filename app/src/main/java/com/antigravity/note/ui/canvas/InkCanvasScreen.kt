@@ -247,6 +247,12 @@ import com.antigravity.note.inkengine.shape.RecognizedShape
 import com.antigravity.note.ui.dsa.FloatingDsaProblemWindow
 import com.antigravity.note.ui.library.LibraryHubScreen
 import com.antigravity.note.ui.library.QuickSwitcherDialog
+import com.antigravity.note.ui.tools.FloatingSyllabusWatcher
+import com.antigravity.note.ui.tools.MathGeometryToolsOverlay
+import com.antigravity.note.ui.tools.MathInstrument
+import com.antigravity.note.ui.tools.ScientificCalculatorOverlay
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Straighten
 import kotlinx.coroutines.launch
 import android.content.Context
 import java.io.File
@@ -679,6 +685,10 @@ fun InkCanvasScreen(
     var isDragToStretchOn by remember { mutableStateOf(appSettings.isShapeDragToStretchEnabled) }
     var isShapesDialogOpen by remember { mutableStateOf(false) }
     var isUmlEditorOpen by remember { mutableStateOf(false) }
+    var isCalculatorOpen by remember { mutableStateOf(false) }
+    var isSyllabusWatcherOpen by remember { mutableStateOf(false) }
+    var activeMathInstrument by remember { mutableStateOf(MathInstrument.NONE) }
+    var recentNotebooksLimit by remember { androidx.compose.runtime.mutableIntStateOf(appSettings.recentNotebooksLimit) }
     var activeUmlDiagram by remember { mutableStateOf<ProUmlDocument?>(null) }
     var is1to1AspectLocked by remember { mutableStateOf(appSettings.is1to1AspectLocked) }
     var isPdfLoaded by remember { mutableStateOf(false) }
@@ -1816,20 +1826,32 @@ fun InkCanvasScreen(
         when {
             editingTextBox != null -> editingTextBox = null
             isUmlEditorOpen -> isUmlEditorOpen = false
+            isCalculatorOpen -> isCalculatorOpen = false
+            isSyllabusWatcherOpen -> isSyllabusWatcherOpen = false
+            activeMathInstrument != MathInstrument.NONE -> activeMathInstrument = MathInstrument.NONE
             isShapesDialogOpen -> isShapesDialogOpen = false
             isExportDialogOpen -> isExportDialogOpen = false
             isSettingsDialogOpen -> isSettingsDialogOpen = false
             isQuickSwitcherOpen -> isQuickSwitcherOpen = false
             isSidebarOpen && libraryFolderStack.isNotEmpty() -> setLibraryFolderStackPersisted(libraryFolderStack.dropLast(1))
-            isSidebarOpen -> setLibraryHubOpen(false)
-            isViewingIndexPage -> setViewingIndexPagePersisted(false)
-            else -> {
+            isSidebarOpen -> {
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressMs <= 2000L) {
                     (context as? android.app.Activity)?.finish()
                 } else {
                     lastBackPressMs = now
                     Toast.makeText(context, "Swipe back again to exit InkFlow", Toast.LENGTH_SHORT).show()
+                }
+            }
+            isViewingIndexPage -> setViewingIndexPagePersisted(false)
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMs <= 2000L) {
+                    lastBackPressMs = 0L
+                    setLibraryHubOpen(true)
+                } else {
+                    lastBackPressMs = now
+                    Toast.makeText(context, "Swipe back again to go to Library Hub", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -3120,6 +3142,31 @@ fun InkCanvasScreen(
                                         showInsertMenu = false
                                         activeUmlDiagram = ProUmlDocument(title = "Architecture Diagram")
                                         isUmlEditorOpen = true
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Scientific Calculator") },
+                                    leadingIcon = { Icon(Icons.Default.Calculate, contentDescription = null) },
+                                    onClick = {
+                                        showInsertMenu = false
+                                        isCalculatorOpen = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Math Tools (Ruler / Protractor / Compass)") },
+                                    leadingIcon = { Icon(Icons.Default.Straighten, contentDescription = null) },
+                                    onClick = {
+                                        showInsertMenu = false
+                                        activeMathInstrument = if (activeMathInstrument == MathInstrument.NONE) MathInstrument.RULER else MathInstrument.NONE
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Floating Syllabus Watcher") },
+                                    leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
+                                    onClick = {
+                                        showInsertMenu = false
+                                        isSyllabusWatcherOpen = true
                                     }
                                 )
                                 HorizontalDivider()
@@ -5158,6 +5205,17 @@ fun InkCanvasScreen(
                     onImportImagePagesIntoNotebook = { targetNbId ->
                         pendingImportNotebookId = targetNbId
                         externalMultiImagePagePicker.launch(arrayOf("image/*"))
+                    },
+                    onToggleDarkMode = { next ->
+                        currentDarkMode = next
+                        appSettings.isDarkMode = next
+                        canvasView.setDarkMode(next)
+                        onToggleDarkMode?.invoke(next)
+                    },
+                    recentNotebooksLimit = recentNotebooksLimit,
+                    onRecentNotebooksLimitChanged = { next ->
+                        recentNotebooksLimit = next
+                        appSettings.recentNotebooksLimit = next
                     }
                 )
             }
@@ -5882,6 +5940,75 @@ fun InkCanvasScreen(
                     Toast.makeText(context, "Inserted ${shape::class.simpleName}", Toast.LENGTH_SHORT).show()
                 },
                 onDismissRequest = { isShapesDialogOpen = false }
+            )
+        }
+
+        // Floating Interactive Mathematical Instruments (Ruler, Protractor, Set Square, Compass)
+        if (activeMathInstrument != MathInstrument.NONE && !isSidebarOpen && !isViewingIndexPage) {
+            MathGeometryToolsOverlay(
+                activeInstrument = activeMathInstrument,
+                isDarkMode = currentDarkMode,
+                onSelectInstrument = { activeMathInstrument = it },
+                onStampShape = { shape ->
+                    canvasView.insertShape(shape)
+                    Toast.makeText(context, "Stamped ${shape::class.simpleName}", Toast.LENGTH_SHORT).show()
+                },
+                onClose = { activeMathInstrument = MathInstrument.NONE }
+            )
+        }
+
+        // Floating Advanced Scientific Calculator (draggable, resizable, minimizable)
+        if (isCalculatorOpen && !isSidebarOpen) {
+            ScientificCalculatorOverlay(
+                isDarkMode = currentDarkMode,
+                onInsertResultToPage = { snippet ->
+                    val curPage = docManager.currentPage.value
+                    if (curPage != null) {
+                        val tb = CanvasTextBox(
+                            text = snippet,
+                            x = 260f,
+                            y = 320f,
+                            width = 460f,
+                            height = (90f + snippet.lines().size * 44f).coerceAtMost(420f),
+                            fontSizeSp = 18f,
+                            textColorArgb = if (currentDarkMode) 0xFFF1F5F9.toInt() else 0xFF111827.toInt(),
+                            isFilled = true,
+                            fillColorArgb = if (currentDarkMode) 0x44000000 else 0x18F59E0B,
+                            isBordered = true,
+                            borderColorArgb = if (currentDarkMode) 0x66F59E0B else 0x66B45309
+                        )
+                        curPage.addTextBox(tb)
+                        canvasView.loadPage(curPage, docManager.lastOpenLatencyMs.value, pageRepo.getAssetsDir(curPage.metadata.notebookId))
+                        scope.launch {
+                            pageRepo.savePageAtomic(curPage)
+                            database.notebookDao().setNotebookDirty(curPage.metadata.notebookId, true)
+                        }
+                        Toast.makeText(context, "Inserted calculation onto page!", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onClose = { isCalculatorOpen = false }
+            )
+        }
+
+        // Floating Syllabus Watcher (PDF / Images / Text Checklist / Jump to Page 1)
+        if (isSyllabusWatcherOpen && !isSidebarOpen) {
+            val curNbId = currentPage?.metadata?.notebookId ?: appSettings.lastActiveNotebookId ?: "default"
+            val curNbTitle = notebooks.firstOrNull { it.notebookId == curNbId }?.title ?: "Notebook"
+            FloatingSyllabusWatcher(
+                notebookId = curNbId,
+                notebookTitle = curNbTitle,
+                isDarkMode = currentDarkMode,
+                onJumpToNotebookFirstPage = {
+                    val firstPg = allPages.filter { it.notebookId == curNbId }.minByOrNull { it.pageIndex }
+                    if (firstPg != null) {
+                        setViewingIndexPagePersisted(false)
+                        docManager.switchToNotebookAndPage(curNbId, firstPg.pageId) { p ->
+                            canvasView.loadPage(p, docManager.lastOpenLatencyMs.value, pageRepo.getAssetsDir(p.metadata.notebookId))
+                            if (!isInfiniteCanvas) canvasView.fitA4PageToScreen()
+                        }
+                    }
+                },
+                onClose = { isSyllabusWatcherOpen = false }
             )
         }
 
@@ -6929,6 +7056,7 @@ fun InkCanvasScreen(
                         Text("Paper Style:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
                         val tplOptions = listOf(
                             PaperTemplate.GRID,
+                            PaperTemplate.COORDINATE_GRAPH,
                             PaperTemplate.RULED,
                             PaperTemplate.DOT,
                             PaperTemplate.BLANK

@@ -90,6 +90,7 @@ npm run typecheck
 
 ## Documentation Index
 
+- [docs/MATH_AND_SYLLABUS_TOOLS.md](docs/MATH_AND_SYLLABUS_TOOLS.md) — Coordinate Graph, Ruler/Protractor/Set Square/Compass, Scientific Calculator &amp; Floating Syllabus Watcher
 - [docs/RESPONSIVE_DESIGN.md](docs/RESPONSIVE_DESIGN.md) — Breakpoints, Compose layout safeguards & phone/tablet QA checklist
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Multi-module Android architecture
 - [PERFORMANCE.md](PERFORMANCE.md) — Low-latency ink pipeline notes

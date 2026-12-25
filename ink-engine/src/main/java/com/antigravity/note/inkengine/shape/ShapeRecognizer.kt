@@ -626,8 +626,6 @@ class ShapeRecognizer {
         val circleCandidate = computeCircleFitError(resampled, diag)
         val ellipseErr = computeEllipseSdfResidual(frame, diag)
         val sharpRectErr = computeBoxSdfResidual(frame, 0f, diag)
-        val roundRadius = min(w, h) * 0.24f
-        val roundedRectErr = computeBoxSdfResidual(frame, roundRadius, diag)
         val diamondErr = if (frame.snappedToAxis && aspect >= 0.55f) computeDiamondSdfResidual(frame, diag) else Float.MAX_VALUE
 
         val rot = if (frame.snappedToAxis) 0f else frame.angleRad
@@ -644,16 +642,15 @@ class ShapeRecognizer {
             }
             candidates.add(ellipseErr to shape)
         }
-        if (roundedRectErr <= 0.055f) {
-            candidates.add(roundedRectErr to RecognizedShape.RoundedRectangle(frame.cx, frame.cy, w, h, roundRadius, rot))
-        }
-        if (sharpRectErr <= 0.052f) {
+        // Always snap hand-drawn rectangles/squares to crisp sharp 90-degree polygons (no curvy corners!)
+        if (sharpRectErr <= 0.068f) {
             val boxShape = if (aspect >= 0.85f) {
                 RecognizedShape.Square(frame.cx, frame.cy, (w + h) * 0.5f, rot)
             } else {
                 RecognizedShape.Rectangle(frame.cx - w * 0.5f, frame.cy - h * 0.5f, frame.cx + w * 0.5f, frame.cy + h * 0.5f, rot)
             }
-            candidates.add(sharpRectErr to boxShape)
+            // Slight preference for sharp quadrilaterals over ellipses when corner fit is competitive
+            candidates.add((sharpRectErr * 0.88f) to boxShape)
         }
         if (diamondErr <= 0.052f) {
             candidates.add(diamondErr to RecognizedShape.Diamond((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, maxX - minX, maxY - minY))
@@ -1977,17 +1974,26 @@ class ShapeRecognizer {
         corners: List<Point>,
         builder: SafeBatchBuilder
     ) {
+        // Emit tight collinear anchor points adjacent to every vertex so AndroidX Ink's
+        // mesh smoothing preserves razor-sharp 90-degree architectural corners with zero rounding.
         for (idx in 0 until corners.size - 1) {
             val c1 = corners[idx]
             val c2 = corners[idx + 1]
-            val steps = 14
-            for (step in 0 until steps) {
-                val t = step.toFloat() / steps
-                builder.add(c1.x + (c2.x - c1.x) * t, c1.y + (c2.y - c1.y) * t)
+            val dx = c2.x - c1.x
+            val dy = c2.y - c1.y
+            val segLen = hypot(dx, dy).coerceAtLeast(1f)
+            val pinT = (2.2f / segLen).coerceIn(0.005f, 0.08f)
+
+            builder.add(c1.x, c1.y)
+            builder.add(c1.x + dx * pinT, c1.y + dy * pinT)
+            val midSteps = (segLen / 24f).toInt().coerceIn(4, 18)
+            for (step in 1 until midSteps) {
+                val t = pinT + (1f - 2f * pinT) * (step.toFloat() / midSteps)
+                builder.add(c1.x + dx * t, c1.y + dy * t)
             }
+            builder.add(c2.x - dx * pinT, c2.y - dy * pinT)
+            builder.add(c2.x, c2.y)
         }
-        val last = corners.last()
-        builder.add(last.x, last.y)
     }
 
     private fun computeShoelaceArea(points: List<Point>): Float {

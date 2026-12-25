@@ -6,7 +6,8 @@ enum class PaperTemplate(val displayName: String) {
     GRID("Math Grid"),
     DOT("Dot Grid"),
     CORNELL("Cornell Note"),
-    HEX("Hexagonal Grid");
+    HEX("Hexagonal Grid"),
+    COORDINATE_GRAPH("Coordinate Graph (X–Y)");
 
     companion object {
         fun fromOrdinal(ordinal: Int): PaperTemplate {

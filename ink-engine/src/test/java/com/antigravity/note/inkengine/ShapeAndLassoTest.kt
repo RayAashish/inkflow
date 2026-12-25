@@ -230,8 +230,11 @@ class ShapeAndLassoTest {
         points.add(points.first())
 
         val result = recognizer.recognize(points)
-        assertNotNull("Expected rounded rectangle to be recognized", result)
-        assertTrue("Expected RoundedRectangle, got $result", result is RecognizedShape.RoundedRectangle)
+        assertNotNull("Expected drawn box to be recognized", result)
+        assertTrue(
+            "Expected crisp sharp Rectangle/Square (no curvy auto-snap), got $result",
+            result is RecognizedShape.Rectangle || result is RecognizedShape.Square
+        )
     }
 
     @Test

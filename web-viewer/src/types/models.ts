@@ -10,7 +10,8 @@ export type PaperTemplateName =
   | "GRID"
   | "DOT"
   | "CORNELL"
-  | "HEX";
+  | "HEX"
+  | "COORDINATE_GRAPH";
 
 export const PAPER_TEMPLATES: PaperTemplateName[] = [
   "BLANK",
@@ -19,6 +20,7 @@ export const PAPER_TEMPLATES: PaperTemplateName[] = [
   "DOT",
   "CORNELL",
   "HEX",
+  "COORDINATE_GRAPH",
 ];
 
 export type StrokeFamily =

@@ -353,48 +353,45 @@ object PaperBackgroundRenderer {
                 canvas.drawLine(180f, 0f, 180f, height, currentMarginLinePaint)
             }
             PaperTemplate.GRID -> {
-                val gridSize = MATH_GRID_SPACING
-                var minorCount = 0
-                var y = gridSize
-                var lineIdx = 0
+                // Uniform crisp square math grid matching attached graph notebook reference
+                val gridSize = 48f
+                var count = 0
+                val startY = if (isNotebookStyle) {
+                    kotlin.math.ceil(topGridStart / gridSize) * gridSize
+                } else gridSize
+                var y = startY
                 while (y < bottomGridEnd) {
-                    if (y >= topGridStart - gridSize * 0.5f && lineIdx % 5 != 0) {
-                        minorCount = emitLine(canvas, buf, minorCount, 0f, y, width, y, currentGridLinePaint)
-                    }
+                    count = emitLine(canvas, buf, count, 0f, y, width, y, currentGridLinePaint)
                     y += gridSize
-                    lineIdx++
                 }
                 var x = gridSize
-                lineIdx = 0
                 while (x < width) {
-                    if (lineIdx % 5 != 0) {
-                        minorCount = emitLine(canvas, buf, minorCount, x, 0f, x, height, currentGridLinePaint)
-                    }
+                    count = emitLine(canvas, buf, count, x, if (isNotebookStyle) startY - gridSize else 0f, x, bottomGridEnd, currentGridLinePaint)
                     x += gridSize
-                    lineIdx++
                 }
-                if (minorCount > 0) canvas.drawLines(buf, 0, minorCount, currentGridLinePaint)
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+            }
+            PaperTemplate.COORDINATE_GRAPH -> {
+                // Advanced Coordinate Graph Paper: crisp uniform grid + bold X & Y axes + arrows + ticks + unit numbers
+                val unitPx = 80f
+                val subTop = if (isNotebookStyle) (kotlin.math.ceil(topGridStart / unitPx) * unitPx) else 0f
+                val originX = kotlin.math.round((width * 0.5f) / unitPx) * unitPx
+                val originY = kotlin.math.round((((subTop + bottomGridEnd) * 0.5f)) / unitPx) * unitPx
 
-                var majorCount = 0
-                y = gridSize
-                lineIdx = 0
-                while (y < bottomGridEnd) {
-                    if (y >= topGridStart - gridSize * 0.5f && lineIdx % 5 == 0) {
-                        majorCount = emitLine(canvas, buf, majorCount, 0f, y, width, y, currentMajorGridLinePaint)
-                    }
-                    y += gridSize
-                    lineIdx++
+                var count = 0
+                var gy = if (isNotebookStyle) subTop else unitPx
+                while (gy < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, gy, width, gy, currentGridLinePaint)
+                    gy += unitPx
                 }
-                x = gridSize
-                lineIdx = 0
-                while (x < width) {
-                    if (lineIdx % 5 == 0) {
-                        majorCount = emitLine(canvas, buf, majorCount, x, 0f, x, height, currentMajorGridLinePaint)
-                    }
-                    x += gridSize
-                    lineIdx++
+                var gx = unitPx
+                while (gx < width) {
+                    count = emitLine(canvas, buf, count, gx, subTop, gx, bottomGridEnd, currentGridLinePaint)
+                    gx += unitPx
                 }
-                if (majorCount > 0) canvas.drawLines(buf, 0, majorCount, currentMajorGridLinePaint)
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+
+                drawCoordinateAxesAndLabels(canvas, originX, originY, 0f, subTop, width, bottomGridEnd, unitPx, isDark)
             }
             PaperTemplate.DOT -> {
                 val dotSpacing = 64f
@@ -550,49 +547,47 @@ object PaperBackgroundRenderer {
                 }
             }
             PaperTemplate.GRID -> {
-                val gridSize = MATH_GRID_SPACING
+                val gridSize = 48f
                 val startY = kotlin.math.floor((viewport.top - 50f) / gridSize) * gridSize
                 val endY = kotlin.math.ceil((viewport.bottom + 50f) / gridSize) * gridSize
                 val startX = kotlin.math.floor((viewport.left - 50f) / gridSize) * gridSize
                 val endX = kotlin.math.ceil((viewport.right + 50f) / gridSize) * gridSize
 
-                var minorCount = 0
+                var count = 0
                 var y = startY
                 while (y <= endY) {
-                    val idx = kotlin.math.round(y / gridSize).toInt()
-                    if (idx % 5 != 0) {
-                        minorCount = emitLine(canvas, buf, minorCount, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
-                    }
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
                     y += gridSize
                 }
                 var x = startX
                 while (x <= endX) {
-                    val idx = kotlin.math.round(x / gridSize).toInt()
-                    if (idx % 5 != 0) {
-                        minorCount = emitLine(canvas, buf, minorCount, x, viewport.top - 100f, x, viewport.bottom + 100f, currentGridLinePaint)
-                    }
+                    count = emitLine(canvas, buf, count, x, viewport.top - 100f, x, viewport.bottom + 100f, currentGridLinePaint)
                     x += gridSize
                 }
-                if (minorCount > 0) canvas.drawLines(buf, 0, minorCount, currentGridLinePaint)
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+            }
+            PaperTemplate.COORDINATE_GRAPH -> {
+                val unitPx = 80f
+                val startY = kotlin.math.floor((viewport.top - 50f) / unitPx) * unitPx
+                val endY = kotlin.math.ceil((viewport.bottom + 50f) / unitPx) * unitPx
+                val startX = kotlin.math.floor((viewport.left - 50f) / unitPx) * unitPx
+                val endX = kotlin.math.ceil((viewport.right + 50f) / unitPx) * unitPx
 
-                var majorCount = 0
-                y = startY
+                var count = 0
+                var y = startY
                 while (y <= endY) {
-                    val idx = kotlin.math.round(y / gridSize).toInt()
-                    if (idx % 5 == 0) {
-                        majorCount = emitLine(canvas, buf, majorCount, viewport.left - 100f, y, viewport.right + 100f, y, currentMajorGridLinePaint)
-                    }
-                    y += gridSize
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
+                    y += unitPx
                 }
-                x = startX
+                var x = startX
                 while (x <= endX) {
-                    val idx = kotlin.math.round(x / gridSize).toInt()
-                    if (idx % 5 == 0) {
-                        majorCount = emitLine(canvas, buf, majorCount, x, viewport.top - 100f, x, viewport.bottom + 100f, currentMajorGridLinePaint)
-                    }
-                    x += gridSize
+                    count = emitLine(canvas, buf, count, x, viewport.top - 100f, x, viewport.bottom + 100f, currentGridLinePaint)
+                    x += unitPx
                 }
-                if (majorCount > 0) canvas.drawLines(buf, 0, majorCount, currentMajorGridLinePaint)
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+
+                // Infinite graph origin anchored at (1040, 1440) = center of initial A4 view
+                drawCoordinateAxesAndLabels(canvas, 1040f, 1440f, viewport.left, viewport.top, viewport.right, viewport.bottom, unitPx, isDark)
             }
             PaperTemplate.DOT -> {
                 val dotSpacing = 64f
@@ -667,6 +662,88 @@ object PaperBackgroundRenderer {
                     c2 += diagSpacing
                 }
                 if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+            }
+        }
+    }
+
+    private fun drawCoordinateAxesAndLabels(
+        canvas: Canvas,
+        originX: Float,
+        originY: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        unitPx: Float,
+        isDark: Boolean
+    ) {
+        val axisColor = if (isDark) Color.parseColor("#E2E8F0") else Color.parseColor("#111827")
+        val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = axisColor
+            strokeWidth = 3.4f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = axisColor
+            strokeWidth = 2.4f
+            style = Paint.Style.STROKE
+        }
+        val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#1F2937")
+            textSize = 24f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = axisColor
+            textSize = 34f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val pad = 42f
+        val xStart = left + pad
+        val xEnd = right - pad
+        val yStart = top + pad
+        val yEnd = bottom - pad
+
+        // Draw X-axis when visible
+        if (originY in top..bottom) {
+            canvas.drawLine(xStart, originY, xEnd, originY, axisPaint)
+            // Arrowhead on +X end
+            val ax = xEnd
+            canvas.drawLine(ax - 18f, originY - 10f, ax, originY, axisPaint)
+            canvas.drawLine(ax - 18f, originY + 10f, ax, originY, axisPaint)
+            canvas.drawText("X", ax - 14f, originY - 22f, labelPaint)
+
+            val minU = kotlin.math.ceil((xStart + 28f - originX) / unitPx).toInt()
+            val maxU = kotlin.math.floor((xEnd - 44f - originX) / unitPx).toInt()
+            for (u in minU..maxU) {
+                if (u == 0) continue
+                val tx = originX + u * unitPx
+                canvas.drawLine(tx, originY - 9f, tx, originY + 9f, tickPaint)
+                canvas.drawText(u.toString(), tx, originY + 34f, numPaint)
+            }
+        }
+
+        // Draw Y-axis when visible
+        if (originX in left..right) {
+            canvas.drawLine(originX, yStart, originX, yEnd, axisPaint)
+            // Arrowhead on +Y top
+            val ay = yStart
+            canvas.drawLine(originX - 10f, ay + 18f, originX, ay, axisPaint)
+            canvas.drawLine(originX + 10f, ay + 18f, originX, ay, axisPaint)
+            labelPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText("Y", originX + 18f, ay + 24f, labelPaint)
+
+            numPaint.textAlign = Paint.Align.RIGHT
+            val maxYUnit = kotlin.math.floor((originY - (yStart + 36f)) / unitPx).toInt()
+            val minYUnit = -kotlin.math.floor(((yEnd - 24f) - originY) / unitPx).toInt()
+            for (u in minYUnit..maxYUnit) {
+                if (u == 0) continue
+                val ty = originY - u * unitPx
+                canvas.drawLine(originX - 9f, ty, originX + 9f, ty, tickPaint)
+                canvas.drawText(u.toString(), originX - 16f, ty + 8f, numPaint)
             }
         }
     }

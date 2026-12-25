@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DriveFileMove
@@ -53,8 +54,10 @@ import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -178,6 +181,9 @@ fun LibraryHubScreen(
     onEmptyTrash: () -> Unit,
     onImportPdfPagesIntoNotebook: ((notebookId: String) -> Unit)? = null,
     onImportImagePagesIntoNotebook: ((notebookId: String) -> Unit)? = null,
+    onToggleDarkMode: ((Boolean) -> Unit)? = null,
+    recentNotebooksLimit: Int = 1,
+    onRecentNotebooksLimitChanged: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     // Luminous Liquid-Glass Palette (Aurora Sapphire, Teal Mint & Indigo over Translucent Frost)
@@ -213,6 +219,7 @@ fun LibraryHubScreen(
     var renamingPage by remember { mutableStateOf<PageEntity?>(null) }
     var showTrashDialog by remember { mutableStateOf(false) }
     var filterStarredOnly by remember { mutableStateOf(false) }
+    var showAllRecentNotebooks by remember { mutableStateOf(false) }
 
     val folderById = remember(folders) { folders.associateBy { it.folderId } }
     val notebookById = remember(notebooks) { notebooks.associateBy { it.notebookId } }
@@ -562,7 +569,7 @@ fun LibraryHubScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            headerBrandBlock(Modifier.widthIn(min = 190.dp, max = 340.dp))
+                            headerBrandBlock(Modifier.widthIn(min = 160.dp, max = 260.dp))
                             Box(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterEnd
@@ -682,6 +689,16 @@ fun LibraryHubScreen(
                             HubMiniChip(Icons.Default.Cloud, "Drive", cardBg, subtleBorder, textPrimary, onOpenBackupSettings)
                             HubMiniChip(Icons.Default.Storage, "Local", cardBg, subtleBorder, textPrimary, onOpenLocalBackupSettings)
                             HubMiniChip(Icons.Default.UploadFile, "Import", cardBg, subtleBorder, textPrimary, onImportNotesRequest)
+                            if (onToggleDarkMode != null) {
+                                HubMiniChip(
+                                    icon = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                    label = if (isDarkMode) "Light" else "Dark",
+                                    bg = cardBg,
+                                    borderColor = subtleBorder,
+                                    contentColor = if (isDarkMode) Color(0xFFFCD34D) else Color(0xFF1E293B),
+                                    onClick = { onToggleDarkMode(!isDarkMode) }
+                                )
+                            }
                             HubMiniChip(
                                 icon = Icons.Default.Delete,
                                 label = if (trashPages.isNotEmpty()) "Trash (${trashPages.size})" else "Trash",
@@ -1164,9 +1181,15 @@ fun LibraryHubScreen(
                         )
                     }
                 } else {
-                    // ================= VIEW C: MAIN LIBRARY ROOT (Folders Grid + All Notebooks) =================
+                    // ================= VIEW C: MAIN LIBRARY ROOT (Folders Grid + Customizable Recent Notebooks) =================
                     val rootFolders = folders.filter { it.parentFolderId == null }
-                    val displayedNotebooks = if (filterStarredOnly) notebooks.filter { it.isStarred } else notebooks
+                    val baseNotebooks = if (filterStarredOnly) notebooks.filter { it.isStarred } else notebooks
+                    val sortedRecent = baseNotebooks.sortedWith(
+                        compareByDescending<NotebookEntity> { it.notebookId == activeNotebookId }
+                            .thenByDescending { it.modifiedAt }
+                    )
+                    val safeLimit = recentNotebooksLimit.coerceIn(1, 20)
+                    val displayedNotebooks = if (showAllRecentNotebooks) sortedRecent else sortedRecent.take(safeLimit)
 
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Row(
@@ -1250,32 +1273,86 @@ fun LibraryHubScreen(
                         )
                     }
 
-                    // Section Header: All Notebooks
+                    // Section Header: Recent (customizable 1..20, default 1)
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("All Notebooks (${displayedNotebooks.size})", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = textPrimary)
-                                Text("Switch cleanly between Real-World Book A4 & Book + Infinite notebooks", fontSize = 12.sp, color = textSecondary)
+                            Column(modifier = Modifier.widthIn(min = 180.dp, max = 460.dp)) {
+                                Text(
+                                    text = if (showAllRecentNotebooks) "All Notebooks (${sortedRecent.size})" else "Recent (${displayedNotebooks.size} of ${sortedRecent.size})",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textPrimary
+                                )
+                                Text(
+                                    text = if (showAllRecentNotebooks) "Showing all notebooks across folders" else "Showing latest $safeLimit · customize limit (1–20) or explore folders above",
+                                    fontSize = 12.sp,
+                                    color = textSecondary
+                                )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            FilterChip(
-                                selected = filterStarredOnly,
-                                onClick = { filterStarredOnly = !filterStarredOnly },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (filterStarredOnly) Icons.Default.Star else Icons.Default.StarBorder,
-                                        contentDescription = null,
-                                        tint = if (filterStarredOnly) Color(0xFFF59E0B) else textSecondary,
-                                        modifier = Modifier.size(16.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (onRecentNotebooksLimitChanged != null && !showAllRecentNotebooks) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = cardBg,
+                                        border = BorderStroke(1.dp, subtleBorder)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                        ) {
+                                            IconButton(
+                                                onClick = { onRecentNotebooksLimitChanged((safeLimit - 1).coerceAtLeast(1)) },
+                                                enabled = safeLimit > 1,
+                                                modifier = Modifier.size(26.dp)
+                                            ) {
+                                                Icon(Icons.Default.Remove, contentDescription = "Decrease recent limit", tint = textPrimary, modifier = Modifier.size(15.dp))
+                                            }
+                                            Text(
+                                                text = "$safeLimit",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = textPrimary,
+                                                modifier = Modifier.padding(horizontal = 6.dp)
+                                            )
+                                            IconButton(
+                                                onClick = { onRecentNotebooksLimitChanged((safeLimit + 1).coerceAtMost(20)) },
+                                                enabled = safeLimit < 20,
+                                                modifier = Modifier.size(26.dp)
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = "Increase recent limit", tint = textPrimary, modifier = Modifier.size(15.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                                if (sortedRecent.size > safeLimit) {
+                                    FilterChip(
+                                        selected = showAllRecentNotebooks,
+                                        onClick = { showAllRecentNotebooks = !showAllRecentNotebooks },
+                                        label = { Text(if (showAllRecentNotebooks) "Recent ($safeLimit)" else "Show All", fontSize = 12.sp) }
                                     )
-                                },
-                                label = { Text("Starred", fontSize = 12.sp) }
-                            )
+                                }
+                                FilterChip(
+                                    selected = filterStarredOnly,
+                                    onClick = { filterStarredOnly = !filterStarredOnly },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (filterStarredOnly) Icons.Default.Star else Icons.Default.StarBorder,
+                                            contentDescription = null,
+                                            tint = if (filterStarredOnly) Color(0xFFF59E0B) else textSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = { Text("Starred", fontSize = 12.sp) }
+                                )
+                            }
                         }
                     }
 

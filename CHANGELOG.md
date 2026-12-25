@@ -2,6 +2,23 @@
 
 All notable changes to **InkFlow** are documented here.
 
+## [2026.12.25] — Advanced Math Suite, Floating Syllabus Watcher, Sharp Shapes & Recent Hub
+
+### Added
+- **Coordinate Graph Paper (`COORDINATE_GRAPH`)**: Uniform grid with bold X & Y axes, directional arrowheads, axis labels, ticks, and unit numbers (ordinal `6`, backwards-compatible with v1–v4 `.inkpage` files) on both Android and Web Reader.
+- **Floating Mathematical Instruments (`MathGeometryToolsOverlay.kt`)**: Scalable, rotatable, draggable Ruler (cm/mm ticks, angle snap, Stamp Line), Protractor (`180°`/`360°`, adjustable angle ray, Stamp ∠), Set Square (`45°` / `30°–60°`, Stamp Δ), and Compass (adjustable radius & sweep arc, Stamp Circle/Arc).
+- **Built-In Floating Scientific Calculator (`ScientificCalculatorOverlay.kt` + `ScientificExpressionEvaluator.kt`)**: Draggable, resizable (`S`/`M`/`L` + corner grip), minimizable with 5 tabs (`Calc`, `Solver`, `Matrix`, `d/dx & ∫`, `Stats/Base`), `DEG`/`RAD`/`GRAD`, memory, history, Copy, and Paste-to-Page.
+- **Floating Syllabus Watcher (`FloatingSyllabusWatcher.kt`)**: Draggable, resizable, minimizable, opacity-adjustable reference window supporting **PDF**, **multi-image**, **interactive checkable `.txt`/`.md`/pasted syllabus checklists**, and quick jump to Page 1 — persisted per notebook.
+- **Customizable Study Hub `Recent` Section (`1–20`, default `1`)** replacing the unbounded `All Notebooks` list, plus inline `− / +` stepper, `Show All` toggle, and Settings slider.
+- **Light Mode Access in Study Hub & Adaptive Settings**: Prominent Light/Dark toggle chip right on the Study Hub utility bar and true Light/Dark color theming in `SettingsDialog`.
+- **Safe Double-Back Navigation**: Double-back inside a Canvas page now returns to the **Library Hub** instead of exiting the app; double-back at the root Library Hub exits cleanly.
+- [docs/MATH_AND_SYLLABUS_TOOLS.md](docs/MATH_AND_SYLLABUS_TOOLS.md) documenting all new math, syllabus, shape, and navigation tools.
+
+### Fixed
+- **Crisp Squarish Hold-to-Snap Shapes (`ShapeRecognizer.kt`)**: Removed `RoundedRectangle` from automatic hold-to-snap selection and added tight collinear vertex anchor points inside `generatePolygonPoints()` so rectangles, squares, and tilted quadrilaterals render with razor-sharp 90° corners instead of curvy/rounded edges.
+- **Uniform Math Grid (`PaperBackgroundRenderer.kt` & `renderA4Page.ts`)**: Replaced the Math Grid template with uniform clean square lines matching classic graph paper.
+- **Study Hub Tablet Header**: Tightened header title max width (`260dp`) so the `New Notebook` CTA button stays unclipped on tablets.
+
 ## [2026.12.22.1] — Standalone Repository & Full 5&quot;–14&quot; Responsive Overhaul
 
 ### Added

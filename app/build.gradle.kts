@@ -22,8 +22,8 @@ android {
         applicationId = "com.antigravity.note"
         minSdk = 33
         targetSdk = 36
-        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 20261211
-        versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "2026.12.22.1"
+        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 20261212
+        versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "2026.12.25"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
