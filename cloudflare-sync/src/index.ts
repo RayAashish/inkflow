@@ -18,6 +18,7 @@ export interface Env {
   SYNC_HUB: DurableObjectNamespace;
   ALLOWED_EMAILS: string;
   ALLOWED_AUDIENCES: string;
+  READ_ONLY_AUDIENCES?: string;
   MAX_STORAGE_BYTES: string;
   MAX_CLASS_A_OPS_MONTH: string;
   MAX_CLASS_B_OPS_MONTH: string;
@@ -30,6 +31,7 @@ export interface Env {
 export interface AuthPrincipal {
   sub: string;
   email: string;
+  readOnly?: boolean;
 }
 
 export interface FreeTierLimits {
@@ -61,7 +63,89 @@ interface JwtPayload {
 }
 
 const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
+const GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo";
 let cachedJwks: { keys: GoogleJwk[]; expiresAt: number } | null = null;
+const cachedAccessTokens = new Map<string, { principal: AuthPrincipal; expiresAtMs: number }>();
+
+function isAudienceMatch(candidate: string | undefined | string[], allowedCsv: string): string | null {
+  const allowed = allowedCsv
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (allowed.length === 0) return "";
+  const list = Array.isArray(candidate) ? candidate : candidate ? [candidate] : [];
+  return list.find((a) => allowed.includes(a)) ?? null;
+}
+
+export async function verifyGoogleAccessToken(
+  token: string,
+  allowedEmailsCsv: string,
+  allowedAudiencesCsv: string,
+  readOnlyAudiencesCsv: string = "",
+  nowMs: number = Date.now(),
+  fetcher: typeof fetch = fetch
+): Promise<{ ok: true; principal: AuthPrincipal } | { ok: false; status: number; error: string }> {
+  const cacheKey = await sha256Hex(new TextEncoder().encode(token).buffer as ArrayBuffer);
+  const cached = cachedAccessTokens.get(cacheKey);
+  if (cached && cached.expiresAtMs > nowMs) {
+    return { ok: true, principal: cached.principal };
+  }
+
+  const resp = await fetcher(`${GOOGLE_TOKENINFO_URL}?access_token=${encodeURIComponent(token)}`);
+  if (!resp.ok) {
+    return { ok: false, status: 401, error: "INVALID_ACCESS_TOKEN" };
+  }
+
+  const info = (await resp.json()) as {
+    sub?: string;
+    user_id?: string;
+    email?: string;
+    email_verified?: boolean | string;
+    aud?: string;
+    azp?: string;
+    exp?: string | number;
+  };
+
+  const expSec = Number(info.exp || 0);
+  if (!expSec || expSec * 1000 <= nowMs) {
+    return { ok: false, status: 401, error: "TOKEN_EXPIRED" };
+  }
+
+  const tokenAuds = [info.aud, info.azp].filter((v): v is string => Boolean(v));
+  const matchedAud = isAudienceMatch(tokenAuds, allowedAudiencesCsv);
+  if (matchedAud === null) {
+    return { ok: false, status: 401, error: "INVALID_AUDIENCE" };
+  }
+
+  const verified = info.email_verified === true || info.email_verified === "true";
+  const email = (info.email || "").trim().toLowerCase();
+  const resolvedSub = (info.sub || info.user_id || "").trim();
+  if (!verified || !email || !resolvedSub) {
+    return { ok: false, status: 403, error: "EMAIL_NOT_VERIFIED" };
+  }
+
+  const allowedEmails = allowedEmailsCsv
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowedEmails.length > 0 && !allowedEmails.includes(email)) {
+    return { ok: false, status: 403, error: "EMAIL_NOT_ALLOWLISTED" };
+  }
+
+  const isReadOnly = readOnlyAudiencesCsv.trim().length > 0 && isAudienceMatch(tokenAuds, readOnlyAudiencesCsv) !== null;
+  const principal: AuthPrincipal = { sub: resolvedSub, email, readOnly: isReadOnly };
+
+  if (cachedAccessTokens.size >= 200) {
+    const firstKey = cachedAccessTokens.keys().next().value;
+    if (firstKey) cachedAccessTokens.delete(firstKey);
+  }
+  cachedAccessTokens.set(cacheKey, {
+    principal,
+    expiresAtMs: Math.min(expSec * 1000, nowMs + 5 * 60_000),
+  });
+
+  return { ok: true, principal };
+}
 
 export function parseLimits(env: Partial<Env>): FreeTierLimits {
   return {
@@ -145,10 +229,13 @@ export async function verifyGoogleIdToken(
   allowedEmailsCsv: string,
   allowedAudiencesCsv: string,
   jwksProvider: () => Promise<GoogleJwk[]> = getGoogleJwks,
-  nowSec: number = Math.floor(Date.now() / 1000)
+  nowSec: number = Math.floor(Date.now() / 1000),
+  readOnlyAudiencesCsv: string = ""
 ): Promise<{ ok: true; principal: AuthPrincipal } | { ok: false; status: number; error: string }> {
   const parts = token.split(".");
-  if (parts.length !== 3) return { ok: false, status: 401, error: "INVALID_JWT_FORMAT" };
+  if (parts.length !== 3) {
+    return verifyGoogleAccessToken(token, allowedEmailsCsv, allowedAudiencesCsv, readOnlyAudiencesCsv, nowSec * 1000);
+  }
 
   let header: JwtHeader;
   let payload: JwtPayload;
@@ -209,7 +296,8 @@ export async function verifyGoogleIdToken(
   const sigValid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, signature, signingInput);
   if (!sigValid) return { ok: false, status: 401, error: "INVALID_SIGNATURE" };
 
-  return { ok: true, principal: { sub: payload.sub, email } };
+  const isReadOnly = readOnlyAudiencesCsv.trim().length > 0 && isAudienceMatch(tokenAuds, readOnlyAudiencesCsv) !== null;
+  return { ok: true, principal: { sub: payload.sub, email, readOnly: isReadOnly } };
 }
 
 async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
@@ -220,6 +308,8 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
 const ALLOWED_ORIGIN_PATTERNS: RegExp[] = [
   /^https:\/\/inkflow-reader\.vercel\.app$/,
   /^https:\/\/inkflow-reader-[a-z0-9-]+\.vercel\.app$/,
+  /^https:\/\/pageloft-bay\.vercel\.app$/,
+  /^https:\/\/pageloft-[a-z0-9-]+\.vercel\.app$/,
   /^http:\/\/localhost(:\d+)?$/,
   /^http:\/\/127\.0\.0\.1(:\d+)?$/,
   /^tauri:\/\/localhost$/,
@@ -410,10 +500,21 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     if (!bearer) return jsonResponse({ error: "MISSING_BEARER_TOKEN" }, 401);
 
-    const auth = await verifyGoogleIdToken(bearer, env.ALLOWED_EMAILS || "", env.ALLOWED_AUDIENCES || "");
+    const auth = await verifyGoogleIdToken(
+      bearer,
+      env.ALLOWED_EMAILS || "",
+      env.ALLOWED_AUDIENCES || "",
+      getGoogleJwks,
+      Math.floor(now / 1000),
+      env.READ_ONLY_AUDIENCES || ""
+    );
     if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
-    const { sub, email } = auth.principal;
+    const { sub, email, readOnly } = auth.principal;
     const deviceId = request.headers.get("X-InkFlow-Device-Id") || "";
+
+    if (readOnly && (request.method === "PUT" || request.method === "DELETE")) {
+      return jsonResponse({ error: "READ_ONLY_BRIDGE_CLIENT" }, 403);
+    }
 
     // Per-account rate limit (stops buggy infinite retry loops)
     const rateOk = await checkAndIncrementRateLimit(env.DB, sub, limits.maxRequestsPerMin, now);

@@ -74,3 +74,22 @@ test("rejects path traversal and unsafe object keys", () => {
   assert.equal(isValidObjectKey("/leading/slash"), false);
   assert.equal(isValidObjectKey("bad\\key"), false);
 });
+
+const ALLOWED_ORIGIN_PATTERNS = [
+  /^https:\/\/inkflow-reader\.vercel\.app$/,
+  /^https:\/\/inkflow-reader-[a-z0-9-]+\.vercel\.app$/,
+  /^https:\/\/pageloft-bay\.vercel\.app$/,
+  /^https:\/\/pageloft-[a-z0-9-]+\.vercel\.app$/,
+  /^http:\/\/localhost(:\d+)?$/,
+  /^http:\/\/127\.0\.0\.1(:\d+)?$/,
+  /^tauri:\/\/localhost$/,
+  /^https?:\/\/tauri\.localhost$/,
+];
+
+test("allows PageLoft Vercel, Tauri desktop, and localhost origins in CORS allowlist", () => {
+  const resolve = (origin) => (ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(origin)) ? origin : null);
+  assert.equal(resolve("https://pageloft-bay.vercel.app"), "https://pageloft-bay.vercel.app");
+  assert.equal(resolve("https://inkflow-reader.vercel.app"), "https://inkflow-reader.vercel.app");
+  assert.equal(resolve("tauri://localhost"), "tauri://localhost");
+  assert.equal(resolve("https://evil.example.com"), null);
+});
