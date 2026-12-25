@@ -25,9 +25,9 @@ new_sqlite_classes = ["UserSyncHub"]
 ALLOWED_EMAILS = "2002raysi@gmail.com"
 # Comma-separated Google OAuth Client IDs accepted in the Google ID token `aud` claim or OAuth tokeninfo.
 # Includes both Inkflow (662174002466-*) and PageLoft (505127151715-*) public Web/Android Client IDs.
-ALLOWED_AUDIENCES = "662174002466-1v983cms7h167bnp03smaio7o4mcjj80.apps.googleusercontent.com,662174002466-mill6t8d44k2mbp92f56qau5rglv15h8.apps.googleusercontent.com,662174002466-2sd9kt0sjkmsm82k0f6aaomrt7hkq8qk.apps.googleusercontent.com,662174002466-r9dj2kh3buuqvik5nr0pnln5imdcqbgf.apps.googleusercontent.com,505127151715-11nm0tmjltg23mqj87bpj9e3367mdmlv.apps.googleusercontent.com,505127151715-8s3eacimc0cn8o6d8ef9ub78h92hq3i9.apps.googleusercontent.com"
+ALLOWED_AUDIENCES = "662174002466-1v983cms7h167bnp03smaio7o4mcjj80.apps.googleusercontent.com,662174002466-mill6t8d44k2mbp92f56qau5rglv15h8.apps.googleusercontent.com,662174002466-2sd9kt0sjkmsm82k0f6aaomrt7hkq8qk.apps.googleusercontent.com,662174002466-r9dj2kh3buuqvik5nr0pnln5imdcqbgf.apps.googleusercontent.com,505127151715-r381go9r38tffcvou96kfb33haqbvstr.apps.googleusercontent.com,505127151715-11nm0tmjltg23mqj87bpj9e3367mdmlv.apps.googleusercontent.com,505127151715-8s3eacimc0cn8o6d8ef9ub78h92hq3i9.apps.googleusercontent.com"
 # External bridge clients strictly restricted to read-only access (cannot PUT/DELETE Inkflow notes)
-READ_ONLY_AUDIENCES = "505127151715-11nm0tmjltg23mqj87bpj9e3367mdmlv.apps.googleusercontent.com,505127151715-8s3eacimc0cn8o6d8ef9ub78h92hq3i9.apps.googleusercontent.com"
+READ_ONLY_AUDIENCES = "505127151715-r381go9r38tffcvou96kfb33haqbvstr.apps.googleusercontent.com,505127151715-11nm0tmjltg23mqj87bpj9e3367mdmlv.apps.googleusercontent.com,505127151715-8s3eacimc0cn8o6d8ef9ub78h92hq3i9.apps.googleusercontent.com"
 
 # Hard $0.00 Free-Tier Circuit Breaker Limits (strict buffers BELOW Cloudflare Free tier!)
 # Cloudflare R2 Free Tier: 10 GB storage, 1,000,000 Class A ops/mo, 10,000,000 Class B ops/mo.
