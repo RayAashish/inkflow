@@ -258,4 +258,100 @@ class ShapeAndLassoTest {
         assertNotNull("Expected tilted ellipse to be recognized", result)
         assertTrue("Expected Ellipse, got $result", result is RecognizedShape.Ellipse)
     }
+
+    @Test
+    fun testSnappedPolygonEdgesAreSeparateStraightRightAngledStrokes() {
+        // Tilted rectangle (matching Moto Notes / InkFlow side-by-side comparison)
+        val rect = RecognizedShape.Rectangle(100f, 200f, 500f, 340f, rotationAngle = Math.toRadians(-22.0).toFloat())
+        val rectEdges = recognizer.buildEdgeSegmentsForShape(rect)
+        assertEquals("Rectangle must emit 4 separate edge strokes so AndroidX Ink cannot round corners", 4, rectEdges.size)
+
+        val edgeVectors: List<Pair<Float, Float>> = rectEdges.map { (start, end) ->
+            val sampled = recognizer.sampleStraightEdgePoints(start, end)
+            assertTrue("Edge stroke must have >= 2 collinear inputs", sampled.size >= 2)
+            val dx = end.x - start.x
+            val dy = end.y - start.y
+            val len = kotlin.math.hypot(dx, dy)
+            // Every intermediate point must lie strictly on the straight line (0.00px deviation)
+            for (pt in sampled) {
+                val px = pt.x - start.x
+                val py = pt.y - start.y
+                val perpDist = kotlin.math.abs(px * dy - py * dx) / len
+                assertEquals("Edge point must have zero curve/bowing", 0f, perpDist, 0.01f)
+            }
+            (dx / len) to (dy / len)
+        }
+        // Adjacent edges must meet at exact 90° (dot product == 0)
+        for (i in 0 until 4) {
+            val a = edgeVectors[i]
+            val b = edgeVectors[(i + 1) % 4]
+            val dot = a.first * b.first + a.second * b.second
+            assertEquals("Adjacent rectangle edges must be perpendicular (90 deg)", 0f, dot, 0.001f)
+        }
+
+        // Square -> 4 separate straight strokes; Triangle -> 3; Star -> 10; Arrow -> 3 (shaft + 2 barbs)
+        assertEquals(4, recognizer.buildEdgeSegmentsForShape(RecognizedShape.Square(200f, 200f, 120f, 0.45f)).size)
+        assertEquals(3, recognizer.buildEdgeSegmentsForShape(RecognizedShape.Triangle(100f, 300f, 250f, 80f, 380f, 310f)).size)
+        assertEquals(10, recognizer.buildEdgeSegmentsForShape(RecognizedShape.Star(300f, 300f, 100f, 40f, 5)).size)
+        assertEquals(
+            "Arrow shaft + 2 straight barbs for razor-sharp V tip",
+            3,
+            recognizer.buildEdgeSegmentsForShape(RecognizedShape.Arrow(0f, 0f, 200f, 100f)).size
+        )
+    }
+
+    @Test
+    fun testTiltedSquareAndRectangleRecognition() {
+        val cx = 400f
+        val cy = 350f
+        val halfW = 140f
+        val halfH = 45f
+        val tilt = Math.toRadians(-20.0).toFloat()
+        val cosT = cos(tilt)
+        val sinT = sin(tilt)
+        val corners = listOf(
+            -halfW to -halfH,
+            halfW to -halfH,
+            halfW to halfH,
+            -halfW to halfH,
+            -halfW to -halfH
+        ).map { (lx, ly) ->
+            ShapeRecognizer.Point(cx + lx * cosT - ly * sinT, cy + lx * sinT + ly * cosT)
+        }
+        val pts = mutableListOf<ShapeRecognizer.Point>()
+        for (i in 0 until corners.size - 1) {
+            val a = corners[i]
+            val b = corners[i + 1]
+            for (s in 0 until 8) {
+                val t = s / 8f
+                pts.add(ShapeRecognizer.Point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+            }
+        }
+        pts.add(corners.last())
+        val recognized = recognizer.recognize(pts)
+        assertNotNull("Expected tilted rectangle to be recognized", recognized)
+        assertTrue("Expected Rectangle, got $recognized", recognized is RecognizedShape.Rectangle)
+
+        // Small tilted square with slight finish overshoot (~12px)
+        val sqHalf = 42f
+        val sqTilt = Math.toRadians(28.0).toFloat()
+        val sqCos = cos(sqTilt)
+        val sqSin = sin(sqTilt)
+        val sqCorners = listOf(-sqHalf to -sqHalf, sqHalf to -sqHalf, sqHalf to sqHalf, -sqHalf to sqHalf, -sqHalf to -sqHalf)
+            .map { (lx, ly) -> ShapeRecognizer.Point(500f + lx * sqCos - ly * sqSin, 400f + lx * sqSin + ly * sqCos) }
+        val sqPts = mutableListOf<ShapeRecognizer.Point>()
+        for (i in 0 until sqCorners.size - 1) {
+            val a = sqCorners[i]
+            val b = sqCorners[i + 1]
+            for (s in 0 until 7) {
+                val t = s / 7f
+                sqPts.add(ShapeRecognizer.Point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+            }
+        }
+        // Small finish overshoot past start corner
+        sqPts.add(ShapeRecognizer.Point(sqCorners[0].x + 8f * sqCos, sqCorners[0].y + 8f * sqSin))
+        val sqRec = recognizer.recognize(sqPts)
+        assertNotNull("Expected small tilted square with slight overshoot to be recognized", sqRec)
+        assertTrue("Expected Square/Rectangle, got $sqRec", sqRec is RecognizedShape.Square || sqRec is RecognizedShape.Rectangle)
+    }
 }

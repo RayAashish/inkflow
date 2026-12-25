@@ -11,10 +11,12 @@ Added in **InkFlow v2026.12.25**. Open any tool from the **Insert** menu in the 
 
 Both templates render identically in the **Android app** (`PaperBackgroundRenderer.kt`) and the **Web / Tauri Reader** (`web-viewer/src/ink/renderA4Page.ts`).
 
-## 2. Sharp Squarish Hold-to-Snap Shapes
+## 2. Sharp Right-Angled Hold-to-Snap Shapes (Moto Notes Parity)
 
 - Removed `RoundedRectangle` from automatic hold-to-snap SDF classification so hand-drawn squares, rectangles, and tilted quadrilaterals always snap to crisp **90° polygons** (leaving `RoundedRectangle` available strictly via explicit selection in the Shapes dialog).
-- Upgraded `generatePolygonPoints()` to place tight collinear corner anchor points (`2.2px` before/after each vertex) so AndroidX Ink stroke smoothing preserves sharp architectural corners with zero rounding.
+- Upgraded `ShapeRecognizer.createStrokesForShape()` (`v2026.12.26`) to emit **one independent strictly collinear straight-segment `Stroke` per polygon edge** (`addStraightEdgeStroke` / `addPolygonEdgeStrokes`) for `Square`, `Rectangle`, `Parallelogram`, `Triangle`, `Diamond`, `Pentagon`, `Hexagon`, `Star`, `Polyline`, arrowheads, and UML/DSA boxes. Because every corner is formed by meeting endpoints with zero interior bends, AndroidX Ink cannot round corners or bow edges.
+- Added centroid-aligned orthonormal fitting for tilted squares/rectangles and exact quadrilateral preservation for non-parallel trapezoids.
+- Increased `Circle` and `Ellipse` sampling to `64` uniform-interval points for silkier closed curves.
 
 ## 3. Floating Mathematical Instruments (`MathGeometryToolsOverlay.kt`)
 
@@ -33,17 +35,15 @@ Draggable, resizable (corner handle + `S`/`M`/`L` presets), minimizable (collaps
 - **Calculus (`d/dx & ∫`) Tab**: 5-point central-difference numerical derivative `f'(x₀)` and composite Simpson's rule definite integral `∫ₐᵇ f(x) dx` (`n = 200`).
 - **Stats / Base Tab**: Count, sum, mean, median, variance, std dev, min/max + `DEC → HEX / BIN / OCT` converter.
 
-## 5. Floating Syllabus Watcher (`FloatingSyllabusWatcher.kt`)
+## 5. Floating Syllabus Watcher (`FloatingSyllabusWatcher.kt` + `SyllabusWatcherModels.kt`)
 
 Stays pinned over your canvas so you never have to leave Page 22 just to check what's next on Page 1.
 
-- **Customizable**: Draggable header, bottom-right resize grip + `S`/`M`/`L` presets, opacity slider (`0.55–1.0`), and minimize-to-pill toggle.
-- **Per-notebook persistence**: Stored locally under `filesDir/syllabus/<notebookId>/`.
-- **Multi-format support**:
-  - **PDF**: Multi-page rendering via `PdfRenderer` with pinch-zoom &amp; pan.
-  - **Images**: Multi-photo import (`OpenMultipleDocuments`) with `< 1/N >` paging &amp; pinch-zoom.
-  - **Text / Markdown Checklist**: Import `.txt`/`.md` or paste topics directly, with interactive checkboxes and completion progress bar.
-  - **Notebook Page 1 Shortcut**: One-tap jump to the notebook's first page.
+- **PageLoft Page Physics & Smooth Page Curl (`v2026.12.26`)**: Ports PageLoft's exact `drawPageCurl` geometry & gesture physics (`75%` drag span, `38%` commit threshold, `900 px/s` flick commit, fold-edge vertical tilt, dual cast drop shadows, warm underside paper flap, cylindrical bend highlight, `DecelerateInterpolator(1.5f)` easing, and pre-cached adjacent page bitmaps) for both finger drags and `<` / `>` button turns.
+- **Built-In Highlighting**: Toggle **Curl / Highlight** to draw translucent `BlendMode.Multiply` highlights directly onto PDF and image syllabus pages (5 colors, `S`/`M`/`L` widths, Undo, Clear Page) using normalized `[0..1]` page coordinates that zoom, pan, resize, and curl locked to the paper. Text/Markdown checklists also support per-topic highlight markers.
+- **Per-Notebook Isolation**: Each notebook persists its own syllabus files, last-viewed syllabus page (`lastPage_<id>`), freehand highlights (`highlights.dat`), text highlights (`text_highlights.dat`), and completed checkboxes under `filesDir/syllabus/<safeNotebookId>/`.
+- **Replace / Remove Confirmation**: Changing source (`PDF`, `Img`, `Text`, `.txt`/`.md`), removing the syllabus, or clearing page highlights shows a confirmation dialog listing exact saved highlight / topic / checkbox counts before deleting anything.
+- **Customizable**: Draggable header, bottom-right resize grip + `S`/`M`/`L` presets, always-visible opacity slider (`0.45–1.0`), minimize-to-pill toggle, double-tap / 2-finger pinch zoom with clamped pan, and one-tap **P.1** jump.
 
 ## 6. Study Hub, Light Mode & Double-Back Safety
 

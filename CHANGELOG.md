@@ -2,6 +2,18 @@
 
 All notable changes to **InkFlow** are documented here.
 
+## [2026.12.26] — Razor-Sharp Straight-Edge Shapes & PageLoft Syllabus Watcher
+
+### Added
+- **PageLoft Page Physics & Smooth Page Curl in Syllabus Watcher (`FloatingSyllabusWatcher.kt`, `SyllabusWatcherModels.kt`)**: Interactive horizontal page-curl drag, fold tilt, dual cast drop shadows, warm underside paper flap, crease specular highlight, flick velocity commit (`0.38` / `900 px/s`), `DecelerateInterpolator(1.5f)` easing, pre-cached neighbor page bitmaps, and smooth animated `<` / `>` page turns.
+- **Per-Notebook Syllabus Highlighting**: Toggleable **Curl / Highlight** mode with 5 translucent `BlendMode.Multiply` highlight colors, `S`/`M`/`L` widths, Undo, and Clear Page. Highlights use normalized `[0..1]` page coordinates persisted per notebook in `highlights.dat` (and per-topic highlight markers in `text_highlights.dat` for checklists), plus per-notebook `lastPage_<id>` recall.
+- **Syllabus Replace / Remove Safety Confirmations**: Confirming before removing or replacing an existing syllabus (`PDF`, `Img`, `Text`, `.txt`/`.md`) or clearing page highlights displays exact counts of saved highlights, highlighted pages, and checked topics.
+- **Unit Tests**: Added `SyllabusWatcherModelsTest` (curl physics, fit rect/pan clamping, highlight & text-highlight round-trip codecs, confirmation copy) and Moto-parity polygon straightness / `90°` perpendicularity / tilted-shape tests in `ShapeAndLassoTest`.
+
+### Fixed
+- **Razor-Sharp Hold-to-Snap Shapes (`ShapeRecognizer.kt`)**: Split `Square`, `Rectangle`, `Parallelogram`, `Triangle`, `Diamond`, `Pentagon`, `Hexagon`, `Star`, `Polyline`, arrowheads, and UML/DSA boxes into independent strictly collinear straight-segment `Stroke`s (one per edge) with uniform `pressure = 0.6f` and `dtMillis = 8L`. Eliminates AndroidX Ink interior-bend corner rounding and edge bowing completely — matching native Moto Notes crisp straight edges and right-angled corners.
+- **Unified Syllabus Gesture Arbiter & Always-Visible Opacity**: Consolidated 2-finger pinch-zoom, zoomed pan, and 1-finger page curl into a single pointer arbiter to prevent gesture conflicts, and kept the Opacity slider (`0.45–1.0`) visible even on multi-page PDFs.
+
 ## [2026.12.25] — Advanced Math Suite, Floating Syllabus Watcher, Sharp Shapes & Recent Hub
 
 ### Added

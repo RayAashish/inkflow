@@ -828,28 +828,33 @@ class ShapeRecognizer {
         val snapToAxes = angleDeg <= 12f || angleDeg >= 78f
         val rotAngle = if (snapToAxes) 0f else edgeAngle
 
+        val qcx = (p0.x + p1.x + p2.x + p3.x) * 0.25f
+        val qcy = (p0.y + p1.y + p2.y + p3.y) * 0.25f
+
         if (isRightAngled) {
             if (aspect >= 0.80f) {
                 val size = (avgW + avgH) / 2f
-                return RecognizedShape.Square(cx, cy, size, rotationAngle = rotAngle)
+                return RecognizedShape.Square(qcx, qcy, size, rotationAngle = rotAngle)
             } else {
                 if (rotAngle == 0f) {
                     return RecognizedShape.Rectangle(minX, minY, maxX, maxY)
                 } else {
-                    return RecognizedShape.Rectangle(cx - avgW / 2f, cy - avgH / 2f, cx + avgW / 2f, cy + avgH / 2f, rotationAngle = rotAngle)
+                    return RecognizedShape.Rectangle(qcx - avgW / 2f, qcy - avgH / 2f, qcx + avgW / 2f, qcy + avgH / 2f, rotationAngle = rotAngle)
                 }
             }
         }
 
-        // Opposite sides parallel -> Parallelogram / Rhombus
+        // Opposite sides parallel AND roughly equal lengths -> Parallelogram / Rhombus
         val angle01 = atan2(p1.y - p0.y, p1.x - p0.x)
         val angle23 = atan2(p3.y - p2.y, p3.x - p2.x)
         val parallelDiff = abs(Math.toDegrees(abs(angle01 - angle23).toDouble()).toFloat()) % 180f
-        if (parallelDiff <= 18f || parallelDiff >= 162f) {
-            return RecognizedShape.Parallelogram(cx, cy, avgW, avgH, skewAngle = 20f, rotationAngle = rotAngle)
+        val oppLenRatio = min(s01, s23) / max(1f, max(s01, s23))
+        val oppSideRatio = min(s12, s30) / max(1f, max(s12, s30))
+        if ((parallelDiff <= 18f || parallelDiff >= 162f) && oppLenRatio >= 0.72f && oppSideRatio >= 0.72f) {
+            return RecognizedShape.Parallelogram(qcx, qcy, avgW, avgH, skewAngle = 20f, rotationAngle = rotAngle)
         }
 
-        // Generic 4-vertex closed polygon (irregular quad)
+        // Generic 4-vertex closed polygon (crisp straight-edged trapezoid / quad matching drawn corners)
         return RecognizedShape.Polyline(vertices, isClosed = true)
     }
 
@@ -938,79 +943,36 @@ class ShapeRecognizer {
         val baseTime = 1000L
 
         when (shape) {
-            is RecognizedShape.Line -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val steps = 14
-                for (i in 0..steps) {
-                    val t = i.toFloat() / steps
-                    builder.add(shape.startX + (shape.endX - shape.startX) * t, shape.startY + (shape.endY - shape.startY) * t)
+            is RecognizedShape.Line,
+            is RecognizedShape.Arrow,
+            is RecognizedShape.BidirectionalArrow,
+            is RecognizedShape.Square,
+            is RecognizedShape.Rectangle,
+            is RecognizedShape.Parallelogram,
+            is RecognizedShape.Triangle,
+            is RecognizedShape.Diamond,
+            is RecognizedShape.Pentagon,
+            is RecognizedShape.Hexagon,
+            is RecognizedShape.Star,
+            is RecognizedShape.Polyline -> {
+                val edges = buildEdgeSegmentsForShape(shape)
+                edges.forEachIndexed { idx, (start, end) ->
+                    addStraightEdgeStroke(start, end, brush, toolType, baseTime + idx * 100L, result)
                 }
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Arrow -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val steps = 14
-                for (i in 0..steps) {
-                    val t = i.toFloat() / steps
-                    builder.add(shape.startX + (shape.endX - shape.startX) * t, shape.startY + (shape.endY - shape.startY) * t)
-                }
-                result.add(Stroke(brush, builder.toImmutable()))
-
-                // Arrowhead at end
-                val headBuilder = SafeBatchBuilder(toolType, baseTime + 120L)
-                val angle = atan2(shape.endY - shape.startY, shape.endX - shape.startX)
-                val barbLen = 28f
-                val barbAngle = PI.toFloat() / 6f
-                val h1X = shape.endX - barbLen * cos(angle - barbAngle)
-                val h1Y = shape.endY - barbLen * sin(angle - barbAngle)
-                val h2X = shape.endX - barbLen * cos(angle + barbAngle)
-                val h2Y = shape.endY - barbLen * sin(angle + barbAngle)
-
-                headBuilder.add(h1X, h1Y)
-                headBuilder.add(shape.endX, shape.endY)
-                headBuilder.add(h2X, h2Y)
-                result.add(Stroke(brush, headBuilder.toImmutable()))
-            }
-            is RecognizedShape.BidirectionalArrow -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val steps = 14
-                for (i in 0..steps) {
-                    val t = i.toFloat() / steps
-                    builder.add(shape.startX + (shape.endX - shape.startX) * t, shape.startY + (shape.endY - shape.startY) * t)
-                }
-                result.add(Stroke(brush, builder.toImmutable()))
-
-                val angle = atan2(shape.endY - shape.startY, shape.endX - shape.startX)
-                val barbLen = 26f
-                val barbAngle = PI.toFloat() / 6f
-
-                // Head at end
-                val hEnd = SafeBatchBuilder(toolType, baseTime + 100L)
-                hEnd.add(shape.endX - barbLen * cos(angle - barbAngle), shape.endY - barbLen * sin(angle - barbAngle))
-                hEnd.add(shape.endX, shape.endY)
-                hEnd.add(shape.endX - barbLen * cos(angle + barbAngle), shape.endY - barbLen * sin(angle + barbAngle))
-                result.add(Stroke(brush, hEnd.toImmutable()))
-
-                // Head at start
-                val hStart = SafeBatchBuilder(toolType, baseTime + 180L)
-                hStart.add(shape.startX + barbLen * cos(angle - barbAngle), shape.startY + barbLen * sin(angle - barbAngle))
-                hStart.add(shape.startX, shape.startY)
-                hStart.add(shape.startX + barbLen * cos(angle + barbAngle), shape.startY + barbLen * sin(angle + barbAngle))
-                result.add(Stroke(brush, hStart.toImmutable()))
             }
             is RecognizedShape.Circle -> {
                 val builder = SafeBatchBuilder(toolType, baseTime)
-                val steps = 48
+                val steps = 64
                 for (i in 0 until steps) {
                     val a = (2.0 * PI * i / steps).toFloat()
-                    builder.add(shape.centerX + shape.radius * cos(a), shape.centerY + shape.radius * sin(a))
+                    builder.add(shape.centerX + shape.radius * cos(a), shape.centerY + shape.radius * sin(a), dtMillis = 8L)
                 }
-                builder.add(shape.centerX + shape.radius, shape.centerY)
+                builder.add(shape.centerX + shape.radius, shape.centerY, dtMillis = 8L)
                 result.add(Stroke(brush, builder.toImmutable()))
             }
             is RecognizedShape.Ellipse -> {
                 val builder = SafeBatchBuilder(toolType, baseTime)
-                val steps = 48
+                val steps = 64
                 val cosR = cos(shape.rotationAngle)
                 val sinR = sin(shape.rotationAngle)
                 for (i in 0 until steps) {
@@ -1019,53 +981,10 @@ class ShapeRecognizer {
                     val ly = shape.radiusY * sin(a)
                     val wx = lx * cosR - ly * sinR
                     val wy = lx * sinR + ly * cosR
-                    builder.add(shape.centerX + wx, shape.centerY + wy)
+                    builder.add(shape.centerX + wx, shape.centerY + wy, dtMillis = 8L)
                 }
                 val lx0 = shape.radiusX
-                builder.add(shape.centerX + lx0 * cosR, shape.centerY + lx0 * sinR)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Square -> {
-                val half = shape.size / 2f
-                val corners = listOf(
-                    Point(-half, -half),
-                    Point(half, -half),
-                    Point(half, half),
-                    Point(-half, half),
-                    Point(-half, -half)
-                )
-                val cosR = cos(shape.rotationAngle)
-                val sinR = sin(shape.rotationAngle)
-                val worldCorners = corners.map { p ->
-                    val wx = p.x * cosR - p.y * sinR
-                    val wy = p.x * sinR + p.y * cosR
-                    Point(shape.centerX + wx, shape.centerY + wy)
-                }
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                generatePolygonPoints(worldCorners, builder)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Rectangle -> {
-                val cx = shape.centerX
-                val cy = shape.centerY
-                val halfW = shape.width / 2f
-                val halfH = shape.height / 2f
-                val corners = listOf(
-                    Point(-halfW, -halfH),
-                    Point(halfW, -halfH),
-                    Point(halfW, halfH),
-                    Point(-halfW, halfH),
-                    Point(-halfW, -halfH)
-                )
-                val cosR = cos(shape.rotationAngle)
-                val sinR = sin(shape.rotationAngle)
-                val worldCorners = corners.map { p ->
-                    val wx = p.x * cosR - p.y * sinR
-                    val wy = p.x * sinR + p.y * cosR
-                    Point(cx + wx, cy + wy)
-                }
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                generatePolygonPoints(worldCorners, builder)
+                builder.add(shape.centerX + lx0 * cosR, shape.centerY + lx0 * sinR, dtMillis = 8L)
                 result.add(Stroke(brush, builder.toImmutable()))
             }
             is RecognizedShape.RoundedRectangle -> {
@@ -1076,7 +995,6 @@ class ShapeRecognizer {
                 val r = shape.cornerRadius.coerceIn(4f, min(hw, hh) * 0.48f)
                 val localPts = mutableListOf<Point>()
                 val arcSteps = 7
-                // Bottom-Right, Bottom-Left, Top-Left, Top-Right corners
                 val cCenters = listOf(
                     Triple(hw - r, hh - r, 0f),
                     Triple(-(hw - r), hh - r, (PI / 2.0).toFloat()),
@@ -1106,110 +1024,6 @@ class ShapeRecognizer {
                     }
                 }
                 builder.add(worldPts.last().x, worldPts.last().y)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Parallelogram -> {
-                val halfW = shape.width / 2f
-                val halfH = shape.height / 2f
-                val skewOffset = shape.height * 0.28f
-                val corners = listOf(
-                    Point(-halfW + skewOffset, -halfH),
-                    Point(halfW, -halfH),
-                    Point(halfW - skewOffset, halfH),
-                    Point(-halfW, halfH),
-                    Point(-halfW + skewOffset, -halfH)
-                )
-                val cosR = cos(shape.rotationAngle)
-                val sinR = sin(shape.rotationAngle)
-                val worldCorners = corners.map { p ->
-                    val wx = p.x * cosR - p.y * sinR
-                    val wy = p.x * sinR + p.y * cosR
-                    Point(shape.centerX + wx, shape.centerY + wy)
-                }
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                generatePolygonPoints(worldCorners, builder)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Triangle -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val corners = listOf(
-                    Point(shape.x1, shape.y1),
-                    Point(shape.x2, shape.y2),
-                    Point(shape.x3, shape.y3),
-                    Point(shape.x1, shape.y1)
-                )
-                generatePolygonPoints(corners, builder)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Diamond -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val halfW = shape.width / 2f
-                val halfH = shape.height / 2f
-                val corners = listOf(
-                    Point(shape.centerX, shape.centerY - halfH),
-                    Point(shape.centerX + halfW, shape.centerY),
-                    Point(shape.centerX, shape.centerY + halfH),
-                    Point(shape.centerX - halfW, shape.centerY),
-                    Point(shape.centerX, shape.centerY - halfH)
-                )
-                generatePolygonPoints(corners, builder)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Pentagon -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val corners = listOf(
-                    Point(shape.x1, shape.y1), Point(shape.x2, shape.y2),
-                    Point(shape.x3, shape.y3), Point(shape.x4, shape.y4),
-                    Point(shape.x5, shape.y5), Point(shape.x1, shape.y1)
-                )
-                generatePolygonPoints(corners, builder)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Hexagon -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val corners = (0..6).map { i ->
-                    val a = (2.0 * PI * i / 6.0).toFloat()
-                    Point(shape.centerX + shape.radius * cos(a), shape.centerY + shape.radius * sin(a))
-                }
-                generatePolygonPoints(corners, builder)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Star -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val numVertices = shape.points * 2
-                val cosR = cos(shape.rotationAngle)
-                val sinR = sin(shape.rotationAngle)
-                val starPts = (0..numVertices).map { i ->
-                    val r = if (i % 2 == 0) shape.outerRadius else shape.innerRadius
-                    val a = (PI * i / shape.points - PI / 2.0).toFloat()
-                    val lx = r * cos(a)
-                    val ly = r * sin(a)
-                    val wx = lx * cosR - ly * sinR
-                    val wy = lx * sinR + ly * cosR
-                    Point(shape.centerX + wx, shape.centerY + wy)
-                }
-                generatePolygonPoints(starPts, builder)
-                result.add(Stroke(brush, builder.toImmutable()))
-            }
-            is RecognizedShape.Polyline -> {
-                val builder = SafeBatchBuilder(toolType, baseTime)
-                val pts = shape.vertices
-                for (i in 0 until pts.size) {
-                    val c1 = pts[i]
-                    val c2 = if (i < pts.size - 1) pts[i + 1] else if (shape.isClosed) pts[0] else null
-                    if (c2 != null) {
-                        val steps = 10
-                        for (s in 0 until steps) {
-                            val t = s.toFloat() / steps
-                            builder.add(c1.x + (c2.x - c1.x) * t, c1.y + (c2.y - c1.y) * t)
-                        }
-                    } else {
-                        builder.add(c1.x, c1.y)
-                    }
-                }
-                if (shape.isClosed && pts.isNotEmpty()) {
-                    builder.add(pts[0].x, pts[0].y)
-                }
                 result.add(Stroke(brush, builder.toImmutable()))
             }
 
@@ -1295,18 +1109,11 @@ class ShapeRecognizer {
                 val top = shape.centerY - halfH
                 val bottom = shape.centerY + halfH
 
-                val boxBuilder = SafeBatchBuilder(toolType, baseTime)
-                val corners = listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom), Point(left, top))
-                generatePolygonPoints(corners, boxBuilder)
-                result.add(Stroke(brush, boxBuilder.toImmutable()))
+                val corners = listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom))
+                addPolygonEdgeStrokes(corners, brush, toolType, baseTime, result, closed = true)
 
                 val divX = right - (shape.width * 0.32f)
-                val divBuilder = SafeBatchBuilder(toolType, baseTime + 100L)
-                for (i in 0..10) {
-                    val t = i / 10f
-                    divBuilder.add(divX, top + (bottom - top) * t)
-                }
-                result.add(Stroke(brush, divBuilder.toImmutable()))
+                addStraightEdgeStroke(Point(divX, top), Point(divX, bottom), brush, toolType, baseTime + 400L, result)
             }
             is RecognizedShape.ArrayCellSequence -> {
                 val totalW = shape.cellWidth * shape.count
@@ -1317,19 +1124,12 @@ class ShapeRecognizer {
                 val top = shape.centerY - halfH
                 val bottom = shape.centerY + halfH
 
-                val outerBuilder = SafeBatchBuilder(toolType, baseTime)
-                val corners = listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom), Point(left, top))
-                generatePolygonPoints(corners, outerBuilder)
-                result.add(Stroke(brush, outerBuilder.toImmutable()))
+                val corners = listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom))
+                addPolygonEdgeStrokes(corners, brush, toolType, baseTime, result, closed = true)
 
                 for (c in 1 until shape.count) {
                     val divX = left + c * shape.cellWidth
-                    val divBuilder = SafeBatchBuilder(toolType, baseTime + 50L * c)
-                    for (i in 0..10) {
-                        val t = i / 10f
-                        divBuilder.add(divX, top + (bottom - top) * t)
-                    }
-                    result.add(Stroke(brush, divBuilder.toImmutable()))
+                    addStraightEdgeStroke(Point(divX, top), Point(divX, bottom), brush, toolType, baseTime + 400L + 50L * c, result)
                 }
             }
 
@@ -1702,22 +1502,16 @@ class ShapeRecognizer {
                 val bottom = shape.centerY + halfH
 
                 // Outer Class Box
-                val outerBuilder = SafeBatchBuilder(toolType, baseTime)
-                val corners = listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom), Point(left, top))
-                generatePolygonPoints(corners, outerBuilder)
-                result.add(Stroke(brush, outerBuilder.toImmutable()))
+                val corners = listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom))
+                addPolygonEdgeStrokes(corners, brush, toolType, baseTime, result, closed = true)
 
                 // Divider 1: Header to Attributes
                 val h1 = top + shape.height * 0.28f
-                val div1 = SafeBatchBuilder(toolType, baseTime + 50L)
-                for (i in 0..10) div1.add(left + (right - left) * (i / 10f), h1)
-                result.add(Stroke(brush, div1.toImmutable()))
+                addStraightEdgeStroke(Point(left, h1), Point(right, h1), brush, toolType, baseTime + 400L, result)
 
                 // Divider 2: Attributes to Methods
                 val h2 = top + shape.height * 0.62f
-                val div2 = SafeBatchBuilder(toolType, baseTime + 90L)
-                for (i in 0..10) div2.add(left + (right - left) * (i / 10f), h2)
-                result.add(Stroke(brush, div2.toImmutable()))
+                addStraightEdgeStroke(Point(left, h2), Point(right, h2), brush, toolType, baseTime + 500L, result)
             }
             is RecognizedShape.UmlInterface -> {
                 val halfW = shape.width / 2f
@@ -1727,15 +1521,11 @@ class ShapeRecognizer {
                 val top = shape.centerY - halfH
                 val bottom = shape.centerY + halfH
 
-                val outerBuilder = SafeBatchBuilder(toolType, baseTime)
-                val corners = listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom), Point(left, top))
-                generatePolygonPoints(corners, outerBuilder)
-                result.add(Stroke(brush, outerBuilder.toImmutable()))
+                val corners = listOf(Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom))
+                addPolygonEdgeStrokes(corners, brush, toolType, baseTime, result, closed = true)
 
                 val h1 = top + shape.height * 0.35f
-                val div1 = SafeBatchBuilder(toolType, baseTime + 50L)
-                for (i in 0..10) div1.add(left + (right - left) * (i / 10f), h1)
-                result.add(Stroke(brush, div1.toImmutable()))
+                addStraightEdgeStroke(Point(left, h1), Point(right, h1), brush, toolType, baseTime + 400L, result)
             }
             is RecognizedShape.UmlActor -> {
                 // Stick Figure: Head circle, spine, arms, legs
@@ -1921,26 +1711,23 @@ class ShapeRecognizer {
                         // Plain line, no head
                     }
                     UmlConnectorType.DIRECTED_ASSOCIATION, UmlConnectorType.DEPENDENCY -> {
-                        // Open V-arrowhead
+                        // Separate straight barb strokes for crisp V-arrowhead
                         val a1 = angle - PI.toFloat() / 6f
                         val a2 = angle + PI.toFloat() / 6f
-                        headB.add(shape.endX - headLen * cos(a1), shape.endY - headLen * sin(a1))
-                        headB.add(shape.endX, shape.endY)
-                        headB.add(shape.endX - headLen * cos(a2), shape.endY - headLen * sin(a2))
-                        result.add(Stroke(brush, headB.toImmutable()))
+                        val tip = Point(shape.endX, shape.endY)
+                        addStraightEdgeStroke(Point(shape.endX - headLen * cos(a1), shape.endY - headLen * sin(a1)), tip, brush, toolType, baseTime + 60L, result)
+                        addStraightEdgeStroke(tip, Point(shape.endX - headLen * cos(a2), shape.endY - headLen * sin(a2)), brush, toolType, baseTime + 120L, result)
                     }
                     UmlConnectorType.GENERALIZATION, UmlConnectorType.REALIZATION -> {
-                        // Hollow triangle arrowhead (inheritance / realization)
+                        // Hollow triangle arrowhead (crisp straight edges)
                         val a1 = angle - PI.toFloat() / 6f
                         val a2 = angle + PI.toFloat() / 6f
                         val c1 = Point(shape.endX - headLen * cos(a1), shape.endY - headLen * sin(a1))
                         val c2 = Point(shape.endX - headLen * cos(a2), shape.endY - headLen * sin(a2))
-                        val trianglePts = listOf(Point(shape.endX, shape.endY), c1, c2, Point(shape.endX, shape.endY))
-                        generatePolygonPoints(trianglePts, headB)
-                        result.add(Stroke(brush, headB.toImmutable()))
+                        addPolygonEdgeStrokes(listOf(Point(shape.endX, shape.endY), c1, c2), brush, toolType, baseTime + 60L, result, closed = true)
                     }
                     UmlConnectorType.AGGREGATION, UmlConnectorType.COMPOSITION -> {
-                        // Diamond head
+                        // Diamond head (crisp straight edges)
                         val dLen = 22f
                         val dWidth = 12f
                         val backX = shape.endX - dLen * cos(angle)
@@ -1953,21 +1740,205 @@ class ShapeRecognizer {
                         val rightX = midX - dWidth * cos(perpAngle)
                         val rightY = midY - dWidth * sin(perpAngle)
 
-                        val diamondPts = listOf(
-                            Point(shape.endX, shape.endY),
-                            Point(leftX, leftY),
-                            Point(backX, backY),
-                            Point(rightX, rightY),
-                            Point(shape.endX, shape.endY)
+                        addPolygonEdgeStrokes(
+                            listOf(
+                                Point(shape.endX, shape.endY),
+                                Point(leftX, leftY),
+                                Point(backX, backY),
+                                Point(rightX, rightY)
+                            ),
+                            brush, toolType, baseTime + 60L, result, closed = true
                         )
-                        generatePolygonPoints(diamondPts, headB)
-                        result.add(Stroke(brush, headB.toImmutable()))
                     }
                 }
             }
         }
 
         return result
+    }
+
+    /**
+     * Emits a single strictly collinear straight-line Stroke from [start] to [end].
+     * Because there are zero interior bends in the stroke input batch, AndroidX Ink's mesh
+     * extruder cannot round corners or bow edges — matching razor-sharp native stylus geometry.
+     */
+    /**
+     * Pure-Kotlin straight-edge decomposition shared by [createStrokesForShape] and JVM unit tests.
+     * Every polygon edge is returned as its own `(start, end)` segment so each stroke has zero
+     * interior bends and AndroidX Ink renders razor-sharp straight lines and right-angled corners.
+     */
+    fun buildEdgeSegmentsForShape(shape: RecognizedShape): List<Pair<Point, Point>> {
+        fun closedEdges(corners: List<Point>): List<Pair<Point, Point>> {
+            if (corners.size < 2) return emptyList()
+            val edges = ArrayList<Pair<Point, Point>>(corners.size)
+            for (i in 0 until corners.size - 1) edges.add(corners[i] to corners[i + 1])
+            if (corners.size >= 3 && hypot(corners.last().x - corners.first().x, corners.last().y - corners.first().y) >= 0.25f) {
+                edges.add(corners.last() to corners.first())
+            }
+            return edges
+        }
+
+        return when (shape) {
+            is RecognizedShape.Line -> listOf(Point(shape.startX, shape.startY) to Point(shape.endX, shape.endY))
+            is RecognizedShape.Arrow -> {
+                val angle = atan2(shape.endY - shape.startY, shape.endX - shape.startX)
+                val barbLen = 28f
+                val barbAngle = PI.toFloat() / 6f
+                val tip = Point(shape.endX, shape.endY)
+                listOf(
+                    Point(shape.startX, shape.startY) to tip,
+                    Point(shape.endX - barbLen * cos(angle - barbAngle), shape.endY - barbLen * sin(angle - barbAngle)) to tip,
+                    tip to Point(shape.endX - barbLen * cos(angle + barbAngle), shape.endY - barbLen * sin(angle + barbAngle))
+                )
+            }
+            is RecognizedShape.BidirectionalArrow -> {
+                val angle = atan2(shape.endY - shape.startY, shape.endX - shape.startX)
+                val barbLen = 26f
+                val barbAngle = PI.toFloat() / 6f
+                val startTip = Point(shape.startX, shape.startY)
+                val endTip = Point(shape.endX, shape.endY)
+                listOf(
+                    startTip to endTip,
+                    Point(shape.endX - barbLen * cos(angle - barbAngle), shape.endY - barbLen * sin(angle - barbAngle)) to endTip,
+                    endTip to Point(shape.endX - barbLen * cos(angle + barbAngle), shape.endY - barbLen * sin(angle + barbAngle)),
+                    Point(shape.startX + barbLen * cos(angle - barbAngle), shape.startY + barbLen * sin(angle - barbAngle)) to startTip,
+                    startTip to Point(shape.startX + barbLen * cos(angle + barbAngle), shape.startY + barbLen * sin(angle + barbAngle))
+                )
+            }
+            is RecognizedShape.Square -> {
+                val half = shape.size / 2f
+                val cosR = cos(shape.rotationAngle)
+                val sinR = sin(shape.rotationAngle)
+                val corners = listOf(
+                    Point(-half, -half), Point(half, -half), Point(half, half), Point(-half, half)
+                ).map { p -> Point(shape.centerX + p.x * cosR - p.y * sinR, shape.centerY + p.x * sinR + p.y * cosR) }
+                closedEdges(corners)
+            }
+            is RecognizedShape.Rectangle -> {
+                val hw = shape.width / 2f
+                val hh = shape.height / 2f
+                val cosR = cos(shape.rotationAngle)
+                val sinR = sin(shape.rotationAngle)
+                val corners = listOf(
+                    Point(-hw, -hh), Point(hw, -hh), Point(hw, hh), Point(-hw, hh)
+                ).map { p -> Point(shape.centerX + p.x * cosR - p.y * sinR, shape.centerY + p.x * sinR + p.y * cosR) }
+                closedEdges(corners)
+            }
+            is RecognizedShape.Parallelogram -> {
+                val hw = shape.width / 2f
+                val hh = shape.height / 2f
+                val skewOffset = shape.height * 0.28f
+                val cosR = cos(shape.rotationAngle)
+                val sinR = sin(shape.rotationAngle)
+                val corners = listOf(
+                    Point(-hw + skewOffset, -hh), Point(hw, -hh), Point(hw - skewOffset, hh), Point(-hw, hh)
+                ).map { p -> Point(shape.centerX + p.x * cosR - p.y * sinR, shape.centerY + p.x * sinR + p.y * cosR) }
+                closedEdges(corners)
+            }
+            is RecognizedShape.Triangle -> closedEdges(
+                listOf(Point(shape.x1, shape.y1), Point(shape.x2, shape.y2), Point(shape.x3, shape.y3))
+            )
+            is RecognizedShape.Diamond -> {
+                val hw = shape.width / 2f
+                val hh = shape.height / 2f
+                closedEdges(
+                    listOf(
+                        Point(shape.centerX, shape.centerY - hh),
+                        Point(shape.centerX + hw, shape.centerY),
+                        Point(shape.centerX, shape.centerY + hh),
+                        Point(shape.centerX - hw, shape.centerY)
+                    )
+                )
+            }
+            is RecognizedShape.Pentagon -> closedEdges(
+                listOf(
+                    Point(shape.x1, shape.y1), Point(shape.x2, shape.y2),
+                    Point(shape.x3, shape.y3), Point(shape.x4, shape.y4),
+                    Point(shape.x5, shape.y5)
+                )
+            )
+            is RecognizedShape.Hexagon -> closedEdges(
+                (0 until 6).map { i ->
+                    val a = (2.0 * PI * i / 6.0).toFloat()
+                    Point(shape.centerX + shape.radius * cos(a), shape.centerY + shape.radius * sin(a))
+                }
+            )
+            is RecognizedShape.Star -> {
+                val numVertices = shape.points * 2
+                val cosR = cos(shape.rotationAngle)
+                val sinR = sin(shape.rotationAngle)
+                closedEdges(
+                    (0 until numVertices).map { i ->
+                        val r = if (i % 2 == 0) shape.outerRadius else shape.innerRadius
+                        val a = (PI * i / shape.points - PI / 2.0).toFloat()
+                        val lx = r * cos(a)
+                        val ly = r * sin(a)
+                        Point(shape.centerX + lx * cosR - ly * sinR, shape.centerY + lx * sinR + ly * cosR)
+                    }
+                )
+            }
+            is RecognizedShape.Polyline -> {
+                if (shape.isClosed) closedEdges(shape.vertices)
+                else if (shape.vertices.size < 2) emptyList()
+                else (0 until shape.vertices.size - 1).map { shape.vertices[it] to shape.vertices[it + 1] }
+            }
+            else -> emptyList()
+        }
+    }
+
+    /** Samples strictly collinear points along [start] -> [end] with zero curvature deviation. */
+    fun sampleStraightEdgePoints(start: Point, end: Point): List<Point> {
+        val dx = end.x - start.x
+        val dy = end.y - start.y
+        val segLen = hypot(dx, dy)
+        if (segLen < 0.25f) return emptyList()
+        val steps = (segLen / 20f).toInt().coerceIn(2, 24)
+        return (0..steps).map { i ->
+            val t = i.toFloat() / steps
+            Point(start.x + dx * t, start.y + dy * t)
+        }
+    }
+
+    private fun addStraightEdgeStroke(
+        start: Point,
+        end: Point,
+        brush: Brush,
+        toolType: InputToolType,
+        baseTime: Long,
+        result: MutableList<Stroke>
+    ) {
+        val sampled = sampleStraightEdgePoints(start, end)
+        if (sampled.size < 2) return
+        val builder = SafeBatchBuilder(toolType, baseTime)
+        for (p in sampled) {
+            builder.add(p.x, p.y, pressure = 0.6f, dtMillis = 8L)
+        }
+        if (builder.batch.size >= 2) {
+            result.add(Stroke(brush, builder.toImmutable()))
+        }
+    }
+
+    /**
+     * Emits one independent straight-edge [Stroke] per polygon edge so EVERY corner is formed
+     * by crisp meeting endpoints rather than an interior smoothed bend.
+     */
+    private fun addPolygonEdgeStrokes(
+        corners: List<Point>,
+        brush: Brush,
+        toolType: InputToolType,
+        baseTime: Long,
+        result: MutableList<Stroke>,
+        closed: Boolean
+    ) {
+        if (corners.size < 2) return
+        var edgeIdx = 0
+        for (i in 0 until corners.size - 1) {
+            addStraightEdgeStroke(corners[i], corners[i + 1], brush, toolType, baseTime + edgeIdx * 100L, result)
+            edgeIdx++
+        }
+        if (closed && corners.size >= 3 && hypot(corners.last().x - corners.first().x, corners.last().y - corners.first().y) >= 0.25f) {
+            addStraightEdgeStroke(corners.last(), corners.first(), brush, toolType, baseTime + edgeIdx * 100L, result)
+        }
     }
 
     private fun generatePolygonPoints(
