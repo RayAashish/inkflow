@@ -13,7 +13,7 @@ export const GOOGLE_WEB_CLIENT_ID: string =
   import.meta.env?.VITE_GOOGLE_WEB_CLIENT_ID ||
   "662174002466-1v983cms7h167bnp03smaio7o4mcjj80.apps.googleusercontent.com";
 
-export const APP_VERSION = "2026.12.22";
+export const APP_VERSION = "2026.12.29";
 
 export function isTauriRuntime(): boolean {
   if (typeof window === "undefined") return false;

@@ -93,3 +93,25 @@ test("allows PageLoft Vercel, Tauri desktop, and localhost origins in CORS allow
   assert.equal(resolve("tauri://localhost"), "tauri://localhost");
   assert.equal(resolve("https://evil.example.com"), null);
 });
+
+const READER_SESSION_PREFIX = "ifsr_";
+const READER_SESSION_RENEW_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
+const READER_SESSION_TOUCH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+test("validates long-lived reader session prefix and sliding renewal window", () => {
+  const isReader = (t) => t.startsWith(READER_SESSION_PREFIX) && t.length >= 32;
+  const shouldRenew = (exp, lastUsed, now) =>
+    exp - now < READER_SESSION_RENEW_WINDOW_MS || now - lastUsed > READER_SESSION_TOUCH_INTERVAL_MS;
+
+  assert.equal(isReader("ifsr_" + "a".repeat(40)), true);
+  assert.equal(isReader("ifsr_short"), false);
+  assert.equal(isReader("eyJhbGciOiJSUzI1NiJ9.abc.def"), false);
+
+  const now = 1_767_000_000_000;
+  // Freshly used with 85 days left -> no D1 write needed
+  assert.equal(shouldRenew(now + 85 * 86_400_000, now - 60_000, now), false);
+  // Used 2 days ago -> touch/renew
+  assert.equal(shouldRenew(now + 85 * 86_400_000, now - 2 * 86_400_000, now), true);
+  // Fewer than 60 days remaining -> extend back to 90 days
+  assert.equal(shouldRenew(now + 45 * 86_400_000, now - 10_000, now), true);
+});

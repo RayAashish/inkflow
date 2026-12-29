@@ -126,7 +126,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
           )}
 
           <div className="signin-divider">
-            <span>or view offline backup</span>
+            <span>stays signed in for 90 days on this browser</span>
           </div>
 
           <button

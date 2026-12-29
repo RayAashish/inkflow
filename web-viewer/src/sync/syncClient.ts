@@ -21,9 +21,39 @@ import type {
 } from "../types/models";
 
 const KV_SESSION = "auth.session";
+const LS_SESSION_BACKUP_KEY = "inkflow-reader-session-v1";
 const KV_SNAPSHOT = "sync.librarySnapshot";
 const KV_CURRENT_REV = "sync.currentRev";
 const KV_OBJ_HASH_MAP = "sync.objHashes";
+
+export function isPersistentReaderToken(token: string): boolean {
+  return token.startsWith("ifsr_") && token.length >= 32;
+}
+
+function readLocalSessionBackup(): GoogleUserSession | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(LS_SESSION_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GoogleUserSession;
+    return parsed?.idToken && parsed?.email ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalSessionBackup(session: GoogleUserSession | null): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (session) {
+      localStorage.setItem(LS_SESSION_BACKUP_KEY, JSON.stringify(session));
+    } else {
+      localStorage.removeItem(LS_SESSION_BACKUP_KEY);
+    }
+  } catch {
+    // Non-fatal in strict private browsing modes
+  }
+}
 
 export class SyncApiError extends Error {
   status: number;
@@ -75,7 +105,28 @@ export class ReadOnlySyncClient {
   }
 
   async loadPersistedSession(): Promise<GoogleUserSession | null> {
-    const s = await this.storage.kvGet<GoogleUserSession>(KV_SESSION);
+    const idbSession = await this.storage.kvGet<GoogleUserSession>(KV_SESSION);
+    const lsSession = readLocalSessionBackup();
+    const chosen =
+      idbSession && lsSession
+        ? isPersistentReaderToken(idbSession.idToken) && !isPersistentReaderToken(lsSession.idToken)
+          ? idbSession
+          : isPersistentReaderToken(lsSession.idToken) && !isPersistentReaderToken(idbSession.idToken)
+            ? lsSession
+            : idbSession.expMs >= lsSession.expMs
+              ? idbSession
+              : lsSession
+        : idbSession ?? lsSession;
+    if (!chosen) return null;
+    this.idToken = chosen.idToken;
+    // Keep both stores mirrored so reload stays instant even if one store is slow/cleared
+    if (!idbSession) void this.storage.kvSet(KV_SESSION, chosen);
+    if (!lsSession) writeLocalSessionBackup(chosen);
+    return chosen;
+  }
+
+  loadPersistedSessionSync(): GoogleUserSession | null {
+    const s = readLocalSessionBackup();
     if (!s) return null;
     this.idToken = s.idToken;
     return s;
@@ -84,10 +135,63 @@ export class ReadOnlySyncClient {
   async saveSession(session: GoogleUserSession | null): Promise<void> {
     if (session) {
       this.idToken = session.idToken;
+      writeLocalSessionBackup(session);
       await this.storage.kvSet(KV_SESSION, session);
     } else {
       this.idToken = null;
+      writeLocalSessionBackup(null);
       await this.storage.kvDelete(KV_SESSION);
+    }
+  }
+
+  /**
+   * Exchanges a short-lived (1-hour) Google ID token for a strictly read-only
+   * 90-day InkFlow Reader session issued by our own Cloudflare Worker (works even in Brave
+   * with Shields blocking 3rd-party Google cookies).
+   */
+  async exchangeForPersistentSession(
+    googleIdToken: string,
+    fallbackSession: GoogleUserSession
+  ): Promise<GoogleUserSession> {
+    const res = await fetch(`${this.baseUrl}/v1/auth/session`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${googleIdToken}` },
+    });
+    if (!res.ok) {
+      throw new SyncApiError(res.status, await this.readErrorText(res));
+    }
+    const data = (await res.json()) as {
+      sessionToken?: string;
+      expiresAt?: number;
+      email?: string;
+      name?: string;
+      picture?: string | null;
+    };
+    if (!data.sessionToken) {
+      throw new SyncApiError(500, "Server did not return a persistent session token.");
+    }
+    const persistent: GoogleUserSession = {
+      idToken: data.sessionToken,
+      email: data.email || fallbackSession.email,
+      name: data.name || fallbackSession.name,
+      picture: data.picture ?? fallbackSession.picture,
+      expMs: Number(data.expiresAt || Date.now() + 90 * 24 * 60 * 60 * 1000),
+      sessionKind: "reader_session",
+    };
+    await this.saveSession(persistent);
+    return persistent;
+  }
+
+  async revokePersistentSession(): Promise<void> {
+    const token = this.idToken;
+    if (!token || !isPersistentReaderToken(token)) return;
+    try {
+      await fetch(`${this.baseUrl}/v1/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      // Best-effort server revocation; local storage is always cleared by caller
     }
   }
 

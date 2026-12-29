@@ -60,12 +60,149 @@ interface JwtPayload {
   sub?: string;
   email?: string;
   email_verified?: boolean | string;
+  name?: string;
+  picture?: string;
 }
 
 const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo";
+export const READER_SESSION_PREFIX = "ifsr_";
+export const READER_SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+export const READER_SESSION_RENEW_WINDOW_MS = 60 * 24 * 60 * 60 * 1000; // renew when < 60 days left
+export const READER_SESSION_TOUCH_INTERVAL_MS = 24 * 60 * 60 * 1000; // touch D1 at most daily
+
 let cachedJwks: { keys: GoogleJwk[]; expiresAt: number } | null = null;
 const cachedAccessTokens = new Map<string, { principal: AuthPrincipal; expiresAtMs: number }>();
+const cachedReaderSessions = new Map<
+  string,
+  { principal: AuthPrincipal; expiresAtMs: number; cacheUntilMs: number }
+>();
+
+function uint8ArrayToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export function isReaderSessionToken(token: string): boolean {
+  return token.startsWith(READER_SESSION_PREFIX) && token.length >= 32;
+}
+
+export function shouldRenewReaderSession(
+  expiresAtMs: number,
+  lastUsedAtMs: number,
+  nowMs: number
+): boolean {
+  return (
+    expiresAtMs - nowMs < READER_SESSION_RENEW_WINDOW_MS ||
+    nowMs - lastUsedAtMs > READER_SESSION_TOUCH_INTERVAL_MS
+  );
+}
+
+export function isEmailAllowlisted(email: string, allowedEmailsCsv: string): boolean {
+  const allowed = allowedEmailsCsv
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowed.length === 0) return true;
+  return allowed.includes(email.trim().toLowerCase());
+}
+
+async function createReaderSession(
+  db: D1Database,
+  principal: AuthPrincipal,
+  profile: { name?: string | null; picture?: string | null },
+  nowMs: number
+): Promise<{ sessionToken: string; expiresAt: number; name: string | null; picture: string | null }> {
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  const sessionToken = `${READER_SESSION_PREFIX}${uint8ArrayToBase64Url(raw)}`;
+  const tokenHash = await sha256Hex(new TextEncoder().encode(sessionToken).buffer as ArrayBuffer);
+  const expiresAt = nowMs + READER_SESSION_TTL_MS;
+  const name = profile.name?.trim() || principal.email.split("@")[0];
+  const picture = profile.picture?.trim() || null;
+
+  await db
+    .prepare(
+      `INSERT INTO reader_sessions (token_hash, account_sub, email, name, picture, created_at, last_used_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(tokenHash, principal.sub, principal.email, name, picture, nowMs, nowMs, expiresAt)
+    .run();
+
+  if (Math.random() < 0.04) {
+    await db.prepare(`DELETE FROM reader_sessions WHERE expires_at < ?`).bind(nowMs).run();
+  }
+
+  return { sessionToken, expiresAt, name, picture };
+}
+
+async function verifyReaderSession(
+  db: D1Database,
+  token: string,
+  allowedEmailsCsv: string,
+  nowMs: number
+): Promise<{ ok: true; principal: AuthPrincipal; expiresAt: number; tokenHash: string } | { ok: false; status: number; error: string }> {
+  const tokenHash = await sha256Hex(new TextEncoder().encode(token).buffer as ArrayBuffer);
+  const cached = cachedReaderSessions.get(tokenHash);
+  if (cached && cached.cacheUntilMs > nowMs && cached.expiresAtMs > nowMs) {
+    if (!isEmailAllowlisted(cached.principal.email, allowedEmailsCsv)) {
+      cachedReaderSessions.delete(tokenHash);
+      return { ok: false, status: 403, error: "EMAIL_NOT_ALLOWLISTED" };
+    }
+    return { ok: true, principal: cached.principal, expiresAt: cached.expiresAtMs, tokenHash };
+  }
+
+  const row = await db
+    .prepare(
+      `SELECT account_sub, email, last_used_at, expires_at FROM reader_sessions WHERE token_hash = ?`
+    )
+    .bind(tokenHash)
+    .first<{ account_sub: string; email: string; last_used_at: number; expires_at: number }>();
+
+  if (!row || Number(row.expires_at || 0) <= nowMs) {
+    cachedReaderSessions.delete(tokenHash);
+    return { ok: false, status: 401, error: "SESSION_EXPIRED" };
+  }
+
+  if (!isEmailAllowlisted(row.email, allowedEmailsCsv)) {
+    cachedReaderSessions.delete(tokenHash);
+    return { ok: false, status: 403, error: "EMAIL_NOT_ALLOWLISTED" };
+  }
+
+  let effectiveExpiresAt = Number(row.expires_at);
+  if (shouldRenewReaderSession(effectiveExpiresAt, Number(row.last_used_at || 0), nowMs)) {
+    effectiveExpiresAt = nowMs + READER_SESSION_TTL_MS;
+    await db
+      .prepare(`UPDATE reader_sessions SET last_used_at = ?, expires_at = ? WHERE token_hash = ?`)
+      .bind(nowMs, effectiveExpiresAt, tokenHash)
+      .run();
+  }
+
+  // Strictly read-only: a long-lived browser session can NEVER PUT/DELETE notes in R2!
+  const principal: AuthPrincipal = { sub: row.account_sub, email: row.email, readOnly: true };
+  if (cachedReaderSessions.size >= 200) {
+    const firstKey = cachedReaderSessions.keys().next().value;
+    if (firstKey) cachedReaderSessions.delete(firstKey);
+  }
+  cachedReaderSessions.set(tokenHash, {
+    principal,
+    expiresAtMs: effectiveExpiresAt,
+    cacheUntilMs: Math.min(effectiveExpiresAt, nowMs + 5 * 60_000),
+  });
+
+  return { ok: true, principal, expiresAt: effectiveExpiresAt, tokenHash };
+}
+
+function extractJwtDisplayProfile(token: string): { name?: string | null; picture?: string | null } {
+  const parts = token.split(".");
+  if (parts.length !== 3) return {};
+  try {
+    const payload = parseJwtPart<JwtPayload>(parts[1]);
+    return { name: payload.name ?? null, picture: payload.picture ?? null };
+  } catch {
+    return {};
+  }
+}
 
 function isAudienceMatch(candidate: string | undefined | string[], allowedCsv: string): string | null {
   const allowed = allowedCsv
@@ -495,21 +632,42 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       return stub.fetch(request);
     }
 
-    // Authenticate all REST endpoints via Google ID Token
+    // Authenticate all REST endpoints via either a 90-day read-only InkFlow reader session (`ifsr_*`)
+    // or a Google ID / Access Token.
     const authHeader = request.headers.get("Authorization") || "";
     const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     if (!bearer) return jsonResponse({ error: "MISSING_BEARER_TOKEN" }, 401);
 
-    const auth = await verifyGoogleIdToken(
-      bearer,
-      env.ALLOWED_EMAILS || "",
-      env.ALLOWED_AUDIENCES || "",
-      getGoogleJwks,
-      Math.floor(now / 1000),
-      env.READ_ONLY_AUDIENCES || ""
-    );
-    if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
-    const { sub, email, readOnly } = auth.principal;
+    const isSessionBearer = isReaderSessionToken(bearer);
+    let sub: string;
+    let email: string;
+    let readOnly: boolean;
+    let activeSessionHash: string | null = null;
+    let activeSessionExpiresAt: number | null = null;
+
+    if (isSessionBearer) {
+      const sessionAuth = await verifyReaderSession(env.DB, bearer, env.ALLOWED_EMAILS || "", now);
+      if (!sessionAuth.ok) return jsonResponse({ error: sessionAuth.error }, sessionAuth.status);
+      sub = sessionAuth.principal.sub;
+      email = sessionAuth.principal.email;
+      readOnly = true;
+      activeSessionHash = sessionAuth.tokenHash;
+      activeSessionExpiresAt = sessionAuth.expiresAt;
+    } else {
+      const auth = await verifyGoogleIdToken(
+        bearer,
+        env.ALLOWED_EMAILS || "",
+        env.ALLOWED_AUDIENCES || "",
+        getGoogleJwks,
+        Math.floor(now / 1000),
+        env.READ_ONLY_AUDIENCES || ""
+      );
+      if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+      sub = auth.principal.sub;
+      email = auth.principal.email;
+      readOnly = Boolean(auth.principal.readOnly);
+    }
+
     const deviceId = request.headers.get("X-InkFlow-Device-Id") || "";
 
     if (readOnly && (request.method === "PUT" || request.method === "DELETE")) {
@@ -519,6 +677,38 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     // Per-account rate limit (stops buggy infinite retry loops)
     const rateOk = await checkAndIncrementRateLimit(env.DB, sub, limits.maxRequestsPerMin, now);
     if (!rateOk) return jsonResponse({ error: "RATE_LIMIT_EXCEEDED" }, 429);
+
+    // POST /v1/auth/session — Exchange a verified Google token for a 90-day read-only browser session
+    if (path === "/v1/auth/session" && request.method === "POST") {
+      if (isSessionBearer && activeSessionExpiresAt !== null) {
+        return jsonResponse({
+          sessionToken: bearer,
+          expiresAt: activeSessionExpiresAt,
+          email,
+          readOnly: true,
+          renewed: true,
+        });
+      }
+      const profile = extractJwtDisplayProfile(bearer);
+      const created = await createReaderSession(env.DB, { sub, email, readOnly: true }, profile, now);
+      return jsonResponse({
+        sessionToken: created.sessionToken,
+        expiresAt: created.expiresAt,
+        email,
+        name: created.name,
+        picture: created.picture,
+        readOnly: true,
+      });
+    }
+
+    // POST /v1/auth/logout — Immediately revoke the browser's long-lived session in D1
+    if (path === "/v1/auth/logout" && request.method === "POST") {
+      if (activeSessionHash) {
+        cachedReaderSessions.delete(activeSessionHash);
+        await env.DB.prepare(`DELETE FROM reader_sessions WHERE token_hash = ?`).bind(activeSessionHash).run();
+      }
+      return jsonResponse({ ok: true });
+    }
 
     const monthKey = currentMonthKey(now);
 

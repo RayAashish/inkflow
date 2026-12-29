@@ -5,7 +5,12 @@ import { SignInScreen } from "./components/SignInScreen";
 import { StudyHub } from "./components/StudyHub";
 import { loadArchiveFile, parseInkPage } from "./ink/pageSerializer";
 import { defaultStorage } from "./platform/storage";
-import { decodeGoogleIdToken, ReadOnlySyncClient, SyncApiError } from "./sync/syncClient";
+import {
+  decodeGoogleIdToken,
+  isPersistentReaderToken,
+  ReadOnlySyncClient,
+  SyncApiError,
+} from "./sync/syncClient";
 import type {
   EyeComfortLevel,
   GoogleUserSession,
@@ -92,9 +97,15 @@ export const App: React.FC = () => {
     loadSavedJson<Record<string, string>>(RESUME_MAP_KEY, {})
   );
 
-  const [session, setSession] = useState<GoogleUserSession | null>(null);
+  const [session, setSession] = useState<GoogleUserSession | null>(() => {
+    const syncSaved = syncClient.loadPersistedSessionSync();
+    if (!syncSaved) return null;
+    const isExpired = syncSaved.expMs > 0 && syncSaved.expMs - Date.now() < 60_000;
+    return isExpired ? null : syncSaved;
+  });
   const [expiredEmail, setExpiredEmail] = useState<string | null>(null);
   const [bootDone, setBootDone] = useState(false);
+  const authEpochRef = useRef(0);
 
   const [snapshot, setSnapshot] = useState<SyncLibrarySnapshot | null>(null);
   const [archive, setArchive] = useState<LoadedArchiveData | null>(null);
@@ -206,6 +217,21 @@ export const App: React.FC = () => {
           await syncClient.saveSession(null);
         } else {
           setSession(savedSession);
+          const epochAtBoot = authEpochRef.current;
+          const needsUpgrade = !isPersistentReaderToken(savedSession.idToken);
+          const needsSlidingRefresh = savedSession.expMs - Date.now() < 60 * 24 * 60 * 60 * 1000;
+          if (needsUpgrade || needsSlidingRefresh) {
+            void syncClient
+              .exchangeForPersistentSession(savedSession.idToken, savedSession)
+              .then((persistent) => {
+                if (active && authEpochRef.current === epochAtBoot) {
+                  setSession(persistent);
+                }
+              })
+              .catch(() => {
+                // Keep valid current session active if offline / temporarily unreachable
+              });
+          }
         }
       }
       setBootDone(true);
@@ -423,11 +449,25 @@ export const App: React.FC = () => {
         setAuthError("Could not parse Google Sign-In token.");
         return;
       }
+      const epoch = ++authEpochRef.current;
+      const tempSession: GoogleUserSession = { ...decoded, sessionKind: "google_id_token" };
       setAuthError(null);
       setExpiredEmail(null);
       setArchive(null);
-      setSession(decoded);
-      void syncClient.saveSession(decoded);
+      setSession(tempSession);
+      void syncClient.saveSession(tempSession);
+
+      // Immediately upgrade the 1-hour Google ID token to a 90-day read-only browser session
+      void syncClient
+        .exchangeForPersistentSession(idToken, tempSession)
+        .then((persistent) => {
+          if (authEpochRef.current === epoch) {
+            setSession(persistent);
+          }
+        })
+        .catch(() => {
+          // Leave temporary Google session usable; next boot retries the upgrade automatically
+        });
     },
     [syncClient]
   );
@@ -452,7 +492,9 @@ export const App: React.FC = () => {
   }, []);
 
   const handleSignOut = useCallback(async () => {
+    authEpochRef.current++;
     window.google?.accounts?.id?.disableAutoSelect();
+    await syncClient.revokePersistentSession();
     for (const entry of pageCacheRef.current.values()) {
       for (const u of entry.urls) URL.revokeObjectURL(u);
     }

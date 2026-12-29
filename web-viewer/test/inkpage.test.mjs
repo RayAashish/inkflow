@@ -32,6 +32,9 @@ const {
   classifyPageGeometry,
   zoomAroundPoint,
 } = await loadModule(new URL("../src/ink/viewportPhysics.ts", import.meta.url).pathname);
+const { ReadOnlySyncClient, isPersistentReaderToken } = await loadModule(
+  new URL("../src/sync/syncClient.ts", import.meta.url).pathname
+);
 
 function createWriter() {
   const chunks = [];
@@ -355,4 +358,58 @@ test("classifyPageGeometry distinguishes fixed A4 vs overflowing Infinite pages"
   assert.equal(infGeo.isInfinite, true);
   assert.ok(infGeo.width > A4_WIDTH);
   assert.ok(infGeo.height > A4_HEIGHT);
+});
+
+test("ReadOnlySyncClient persists and prefers 90-day reader sessions across reloads", async () => {
+  const kv = new Map();
+  const memStorage = {
+    async kvGet(k) { return kv.get(k) ?? null; },
+    async kvSet(k, v) { kv.set(k, v); },
+    async kvDelete(k) { kv.delete(k); },
+    async blobGet() { return null; },
+    async blobSet() {},
+    async blobDelete() {},
+    async clearAll() { kv.clear(); },
+  };
+  const ls = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => ls.get(k) ?? null,
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: (k) => ls.delete(k),
+  };
+
+  const token = "ifsr_" + "z".repeat(43);
+  assert.equal(isPersistentReaderToken(token), true);
+  assert.equal(isPersistentReaderToken("eyJ.google.jwt"), false);
+
+  const client = new ReadOnlySyncClient(memStorage, "https://example.test");
+  const persistent = {
+    idToken: token,
+    email: "user@example.com",
+    name: "User",
+    picture: null,
+    expMs: Date.now() + 90 * 86_400_000,
+    sessionKind: "reader_session",
+  };
+  await client.saveSession(persistent);
+
+  // Sync restore works immediately without waiting on IndexedDB
+  const syncRestored = client.loadPersistedSessionSync();
+  assert.equal(syncRestored?.idToken, token);
+
+  // If IndexedDB only has a stale short-lived Google token, loader prefers persistent localStorage session
+  await memStorage.kvSet("auth.session", {
+    idToken: "eyJ.short.google",
+    email: "user@example.com",
+    name: "User",
+    picture: null,
+    expMs: Date.now() + 3600_000,
+  });
+  const loaded = await client.loadPersistedSession();
+  assert.equal(loaded?.idToken, token);
+
+  // Explicit sign-out wipes both stores
+  await client.saveSession(null);
+  assert.equal(client.loadPersistedSessionSync(), null);
+  assert.equal(await client.loadPersistedSession(), null);
 });

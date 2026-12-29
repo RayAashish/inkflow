@@ -56,3 +56,16 @@ CREATE TABLE IF NOT EXISTS ws_tickets (
     device_id TEXT,
     expires_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS reader_sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_sub TEXT NOT NULL,
+    email TEXT NOT NULL,
+    name TEXT,
+    picture TEXT,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_reader_sessions_exp ON reader_sessions(expires_at);

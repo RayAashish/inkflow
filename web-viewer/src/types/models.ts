@@ -213,6 +213,7 @@ export interface GoogleUserSession {
   name: string;
   picture: string | null;
   expMs: number;
+  sessionKind?: "reader_session" | "google_id_token";
 }
 
 export type LiveConnectionState =
