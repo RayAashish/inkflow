@@ -2,6 +2,17 @@
 
 All notable changes to **InkFlow** are documented here.
 
+## [2026.12.30.1] — Graph Lock Isolation, Disclaimer Dialog & Performance Guard Tests
+
+### Fixed
+- **Coordinate Graph Lock Bleeding Across Other Pages (`DryInkCanvasView.kt`, `InkCanvasView.kt`)**: `loadPage()` previously called `dryInkView.setPaperTemplate(page.metadata.template)` which hit the single-page `COORDINATE_GRAPH` lock when navigating away from a graph page, causing every subsequent page in the app to render as a Coordinate Graph. Added `bypassLock = true` strictly for `loadPage()` so every page always renders its own true saved template.
+- **Adding New Pages from a Locked Graph Page (`InkCanvasScreen.kt`)**: Quick `+ Page`, `+ Continue`, and `+ Current` now default to **Math Grid (`GRID`)** when currently viewing a locked `COORDINATE_GRAPH` page so users are never stuck creating locked graph pages.
+- **Zero Per-Frame Paint Allocations in `PaperBackgroundRenderer.kt`**: Hoisted `polarLabelPaintLight/Dark` and `coord*PaintLight/Dark` to reusable `lazy` fields for stable frame pacing across all future updates.
+
+### Added
+- **Permanent Lock Disclaimer Dialog (`InkCanvasScreen.kt`)**: Selecting `Coordinate Graph (X–Y)` from the top-bar template menu or `+ Page` dropdown now shows a clear warning dialog explaining that the page cannot be reverted once locked (protecting against accidental taps while keeping all other pages freely editable).
+- **Automated Architectural Guard (`RenderingAndPerformanceGuardTest.kt`)**: Enforces in CI that `CanvasStrokeRenderer` and double `LAYER_TYPE_HARDWARE` never sneak back into `DryInkCanvasView`/`PageExporter`, `loadPage()` always passes `bypassLock = true`, and `handoffDebounceTimeMs` stays `≤ 350ms`.
+
 ## [2026.12.30] — Android 17 Stroke Fix, Latency Recovery, 8 New Grids & Graph Lock
 
 ### Fixed

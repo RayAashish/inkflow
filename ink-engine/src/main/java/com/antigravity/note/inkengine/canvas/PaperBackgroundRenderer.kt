@@ -73,6 +73,85 @@ object PaperBackgroundRenderer {
         }
     }
 
+    private val polarLabelPaintLight by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#334155")
+            textSize = 26f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+    }
+    private val polarLabelPaintDark by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CBD5E1")
+            textSize = 26f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+    }
+    private val coordAxisPaintLight by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#111827")
+            strokeWidth = 3.4f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+    }
+    private val coordAxisPaintDark by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E2E8F0")
+            strokeWidth = 3.4f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+    }
+    private val coordTickPaintLight by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#111827")
+            strokeWidth = 2.4f
+            style = Paint.Style.STROKE
+        }
+    }
+    private val coordTickPaintDark by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E2E8F0")
+            strokeWidth = 2.4f
+            style = Paint.Style.STROKE
+        }
+    }
+    private val coordNumPaintLight by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1F2937")
+            textSize = 24f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+    }
+    private val coordNumPaintDark by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CBD5E1")
+            textSize = 24f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+    }
+    private val coordLabelPaintLight by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#111827")
+            textSize = 34f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+    }
+    private val coordLabelPaintDark by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E2E8F0")
+            textSize = 34f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+    }
+
     // Subtle notebook spine gradient along left edge of A4 sheet
     private val spinePaintLight by lazy {
         Paint().apply {
@@ -537,12 +616,7 @@ object PaperBackgroundRenderer {
                     canvas.drawLine(cx, cy, ex, ey, if (deg % 90 == 0) currentMajorGridLinePaint else currentGridLinePaint)
                     deg += 15
                 }
-                val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#334155")
-                    textSize = 26f
-                    textAlign = Paint.Align.CENTER
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                }
+                val lblPaint = if (isDark) polarLabelPaintDark else polarLabelPaintLight
                 canvas.drawText("0°", cx + maxR + 30f, cy + 9f, lblPaint)
                 canvas.drawText("90°", cx, cy - maxR - 16f, lblPaint)
                 canvas.drawText("180°", cx - maxR - 38f, cy + 9f, lblPaint)
@@ -1007,30 +1081,12 @@ object PaperBackgroundRenderer {
         unitPx: Float,
         isDark: Boolean
     ) {
-        val axisColor = if (isDark) Color.parseColor("#E2E8F0") else Color.parseColor("#111827")
-        val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = axisColor
-            strokeWidth = 3.4f
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = axisColor
-            strokeWidth = 2.4f
-            style = Paint.Style.STROKE
-        }
-        val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#1F2937")
-            textSize = 24f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        }
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = axisColor
-            textSize = 34f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
+        val axisPaint = if (isDark) coordAxisPaintDark else coordAxisPaintLight
+        val tickPaint = if (isDark) coordTickPaintDark else coordTickPaintLight
+        val numPaint = if (isDark) coordNumPaintDark else coordNumPaintLight
+        val labelPaint = if (isDark) coordLabelPaintDark else coordLabelPaintLight
+        numPaint.textAlign = Paint.Align.CENTER
+        labelPaint.textAlign = Paint.Align.CENTER
         val pad = 42f
         val xStart = left + pad
         val xEnd = right - pad

@@ -1235,8 +1235,8 @@ class DryInkCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun setPaperTemplate(template: PaperTemplate) {
-        if (currentTemplate.isLockedGraphTemplate && template != currentTemplate) return
+    fun setPaperTemplate(template: PaperTemplate, bypassLock: Boolean = false) {
+        if (!bypassLock && currentTemplate.isLockedGraphTemplate && template != currentTemplate) return
         if (currentTemplate != template) {
             currentTemplate = template
             isBackingCacheValid = false

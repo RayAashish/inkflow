@@ -1164,7 +1164,7 @@ class InkCanvasView @JvmOverloads constructor(
         dryInkView.setImages(page.images, resolvedAssetsDir)
         dryInkView.setTextBoxes(page.textBoxes)
         clearTextBoxSelection()
-        dryInkView.setPaperTemplate(page.metadata.template)
+        dryInkView.setPaperTemplate(page.metadata.template, bypassLock = true)
         undoStack.clear()
         redoStack.clear()
         notifyUndoRedoState()
@@ -1232,8 +1232,8 @@ class InkCanvasView @JvmOverloads constructor(
         }
     }
 
-    fun setPaperTemplate(template: PaperTemplate) {
-        dryInkView.setPaperTemplate(template)
+    fun setPaperTemplate(template: PaperTemplate, bypassLock: Boolean = false) {
+        dryInkView.setPaperTemplate(template, bypassLock = bypassLock)
         invalidate()
     }
 

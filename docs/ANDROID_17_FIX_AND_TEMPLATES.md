@@ -37,8 +37,11 @@ Ordinals `0..6` remain unchanged for 100% `.inkpage` compatibility; `7..14` are 
 | `13` | **Two-Column Notes** | Center vertical divider + top rule + ruled lines |
 | `14` | **French Seyès Grid** | Authentic 4-row major squares with horizontal sub-guides + margin |
 
-## 4. Coordinate Graph (X–Y) Template Lock
+## 4. Coordinate Graph (X–Y) Template Lock (`v2026.12.30.1`)
 
-Once a page uses **`COORDINATE_GRAPH`**, switching it to any other template is **permanently blocked** so plotted math work and axis meaning can never be lost:
-- Enforced at the domain layer (`PaperTemplate.isLockedGraphTemplate`, `canChangeTo()`), `DocumentManager.setPaperTemplate()`, and `DryInkCanvasView.setPaperTemplate()`.
-- Refelected in the canvas top-bar template menu with a **lock icon**, explanatory header banner, and disabled alternative options.
+Once a page uses **`COORDINATE_GRAPH`**, switching **that specific page** to another template is permanently blocked so plotted math work and axis meaning can never be lost:
+- Enforced strictly for **user-initiated** changes in `PaperTemplate.canChangeTo()`, `DocumentManager.setPaperTemplate()`, and `DryInkCanvasView.setPaperTemplate(bypassLock = false)`.
+- `InkCanvasView.loadPage()` always passes `bypassLock = true` so switching to any other page restores that page's true saved template cleanly.
+- **Disclaimer confirmation dialog**: Selecting `Coordinate Graph (X–Y)` from the top-bar template menu or `+ Page` dropdown displays a warning dialog (`"Lock as Coordinate Graph (X–Y)?"`) explaining that it cannot be reverted, preventing accidental locks.
+- **Safe `+ Page` default**: Clicking quick `+ Page` (or `+ Continue` / `+ Current`) while on a locked graph page creates an unlocked **Math Grid** page instead of another locked graph page.
+- **Regression guard (`RenderingAndPerformanceGuardTest.kt`)**: Fails CI automatically if `CanvasStrokeRenderer`, redundant `LAYER_TYPE_HARDWARE`, slow `handoffDebounceTimeMs > 350L`, or missing `bypassLock = true` in `loadPage()` is ever reintroduced.

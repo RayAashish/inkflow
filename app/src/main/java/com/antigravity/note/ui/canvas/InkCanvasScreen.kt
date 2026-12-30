@@ -677,6 +677,7 @@ fun InkCanvasScreen(
     var inputMode by remember { mutableStateOf(appSettings.inputMode) }
     var isDebugOverlayOn by remember { mutableStateOf(appSettings.isDebugOverlayEnabled) }
     var showTemplateMenu by remember { mutableStateOf(false) }
+    var pendingGraphLockConfirm by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     // Phase 4 State
     var hasLassoSelection by remember { mutableStateOf(false) }
@@ -3535,6 +3536,13 @@ fun InkCanvasScreen(
                                                 ).show()
                                                 return@DropdownMenuItem
                                             }
+                                            if (template.isLockedGraphTemplate && !isCurrent) {
+                                                pendingGraphLockConfirm = {
+                                                    docManager.setPaperTemplate(template)
+                                                    canvasView.setPaperTemplate(template)
+                                                }
+                                                return@DropdownMenuItem
+                                            }
                                             docManager.setPaperTemplate(template)
                                             canvasView.setPaperTemplate(template)
                                         }
@@ -4323,16 +4331,22 @@ fun InkCanvasScreen(
                                                 return@clickable
                                             }
                                             val currentTpl = currentPage?.metadata?.template ?: PaperTemplate.GRID
+                                            // Avoid accidentally spawning more locked Coordinate Graph pages on quick + Page
+                                            val quickAddTpl = if (currentTpl.isLockedGraphTemplate) PaperTemplate.GRID else currentTpl
                                             val activeNbId = docManager.getActiveNotebookId()
                                             scope.launch {
                                                 setViewingIndexPagePersisted(false)
                                                 canvasView.cancelPageCurl()
-                                                val p = libraryRepo.createGeneralNotePage(activeNbId, "Page ${pagesList.size + 1}", currentTpl)
+                                                val p = libraryRepo.createGeneralNotePage(activeNbId, "Page ${pagesList.size + 1}", quickAddTpl)
                                                 docManager.switchToNotebookAndPage(activeNbId, p.pageId) { page ->
                                                     canvasView.loadPage(page, docManager.lastOpenLatencyMs.value, pageRepo.getAssetsDir(page.metadata.notebookId))
                                                     saveCurrentViewport()
                                                 }
-                                                Toast.makeText(context, "Added Page ${pagesList.size + 1}", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(
+                                                    context,
+                                                    if (currentTpl.isLockedGraphTemplate) "Added Math Grid page (use dropdown for locked graph)" else "Added Page ${pagesList.size + 1}",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         }
                                 ) {
@@ -4381,6 +4395,7 @@ fun InkCanvasScreen(
                                     onDismissRequest = { showAddPageMenu = false }
                                 ) {
                                     val currentTpl = currentPage?.metadata?.template ?: PaperTemplate.GRID
+                                    val continueTpl = if (currentTpl.isLockedGraphTemplate) PaperTemplate.GRID else currentTpl
                                     val curBaseTopic = currentPage?.metadata?.title
                                         ?.let { extractBaseTopicTitle(it) }
                                         ?.takeIf { it.isNotBlank() && !it.startsWith("Untitled") && !it.startsWith("Page ") }
@@ -4407,7 +4422,7 @@ fun InkCanvasScreen(
                                                         activeNbId,
                                                         anchorPageId,
                                                         "$curBaseTopic (${existingCount + 1})",
-                                                        currentTpl
+                                                        continueTpl
                                                     )
                                                     docManager.switchToNotebookAndPage(activeNbId, p.pageId) { page ->
                                                         canvasView.loadPage(page, docManager.lastOpenLatencyMs.value, pageRepo.getAssetsDir(page.metadata.notebookId))
@@ -4419,14 +4434,14 @@ fun InkCanvasScreen(
                                         HorizontalDivider()
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("+ Current (${currentTpl.displayName})", fontWeight = FontWeight.Bold) },
+                                        text = { Text("+ Current (${continueTpl.displayName})", fontWeight = FontWeight.Bold) },
                                         onClick = {
                                             showAddPageMenu = false
                                             val activeNbId = docManager.getActiveNotebookId()
                                             scope.launch {
                                                 setViewingIndexPagePersisted(false)
                                                 canvasView.cancelPageCurl()
-                                                val p = libraryRepo.createGeneralNotePage(activeNbId, "Page ${pagesList.size + 1}", currentTpl)
+                                                val p = libraryRepo.createGeneralNotePage(activeNbId, "Page ${pagesList.size + 1}", continueTpl)
                                                 docManager.switchToNotebookAndPage(activeNbId, p.pageId) { page ->
                                                     canvasView.loadPage(page, docManager.lastOpenLatencyMs.value, pageRepo.getAssetsDir(page.metadata.notebookId))
                                                     saveCurrentViewport()
@@ -4454,18 +4469,40 @@ fun InkCanvasScreen(
                                     HorizontalDivider()
                                     PaperTemplate.entries.forEach { template ->
                                         DropdownMenuItem(
-                                            text = { Text("+ ${template.displayName} Page") },
+                                            text = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text("+ ${template.displayName} Page")
+                                                    if (template.isLockedGraphTemplate) {
+                                                        Icon(
+                                                            Icons.Default.Lock,
+                                                            contentDescription = "Locks once selected",
+                                                            tint = Color(0xFFF59E0B),
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    }
+                                                }
+                                            },
                                             onClick = {
                                                 showAddPageMenu = false
-                                                val activeNbId = docManager.getActiveNotebookId()
-                                                scope.launch {
-                                                    setViewingIndexPagePersisted(false)
-                                                    canvasView.cancelPageCurl()
-                                                    val p = libraryRepo.createGeneralNotePage(activeNbId, "Page ${pagesList.size + 1}", template)
-                                                    docManager.switchToNotebookAndPage(activeNbId, p.pageId) { page ->
-                                                        canvasView.loadPage(page, docManager.lastOpenLatencyMs.value, pageRepo.getAssetsDir(page.metadata.notebookId))
-                                                        saveCurrentViewport()
+                                                val createPageBlock: () -> Unit = {
+                                                    val activeNbId = docManager.getActiveNotebookId()
+                                                    scope.launch {
+                                                        setViewingIndexPagePersisted(false)
+                                                        canvasView.cancelPageCurl()
+                                                        val p = libraryRepo.createGeneralNotePage(activeNbId, "Page ${pagesList.size + 1}", template)
+                                                        docManager.switchToNotebookAndPage(activeNbId, p.pageId) { page ->
+                                                            canvasView.loadPage(page, docManager.lastOpenLatencyMs.value, pageRepo.getAssetsDir(page.metadata.notebookId))
+                                                            saveCurrentViewport()
+                                                        }
                                                     }
+                                                }
+                                                if (template.isLockedGraphTemplate) {
+                                                    pendingGraphLockConfirm = createPageBlock
+                                                } else {
+                                                    createPageBlock()
                                                 }
                                             }
                                         )
@@ -6061,6 +6098,44 @@ fun InkCanvasScreen(
                     }
                 },
                 onClose = { isSyllabusWatcherOpen = false }
+            )
+        }
+
+        // Disclaimer dialog before locking any page to Coordinate Graph (X–Y)
+        pendingGraphLockConfirm?.let { onConfirm ->
+            AlertDialog(
+                onDismissRequest = { pendingGraphLockConfirm = null },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFFF59E0B))
+                        Text("Lock as Coordinate Graph (X–Y)?", fontWeight = FontWeight.Bold)
+                    }
+                },
+                text = {
+                    Text(
+                        "Once this page is set to Coordinate Graph (X–Y), you cannot revert or change it to another paper type. This protects your plotted math graphs and axis values.\n\nOther pages in your notebook can still use any template. Do you want to continue?",
+                        fontSize = 13.5.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val action = onConfirm
+                            pendingGraphLockConfirm = null
+                            action()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF59E0B),
+                            contentColor = Color(0xFF111318)
+                        )
+                    ) { Text("Lock Page", fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingGraphLockConfirm = null }) { Text("Cancel") }
+                }
             )
         }
 
