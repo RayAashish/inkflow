@@ -15,7 +15,6 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.ink.brush.Brush
-import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
 import com.antigravity.note.document.model.CanvasTextBox
@@ -41,8 +40,48 @@ import java.util.zip.ZipOutputStream
  */
 object PageExporter {
 
-    private val strokeRenderer by lazy { CanvasStrokeRenderer.create() }
-    private val identityMatrix by lazy { Matrix() }
+    private val penPaint by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+    }
+    private val hlPaint by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+            strokeJoin = Paint.Join.ROUND
+        }
+    }
+    private val dotPaint by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+    }
+
+    private fun drawVectorStrokeForPrint(canvas: Canvas, stroke: Stroke, colorArgb: Int, isHighlighter: Boolean) {
+        val widthPx = stroke.brush.size.coerceAtLeast(1.0f)
+        if (stroke.inputs.size == 1) {
+            val tmp = StrokeInput()
+            stroke.inputs.populate(0, tmp)
+            dotPaint.color = if (isHighlighter) (colorArgb and 0x00FFFFFF) or (0x55 shl 24) else colorArgb
+            canvas.drawCircle(tmp.x, tmp.y, widthPx * 0.5f, dotPaint)
+            return
+        }
+        val path = buildPathFromStrokeForPrint(stroke)
+        if (isHighlighter) {
+            val a = (colorArgb ushr 24) and 0xFF
+            val safeA = if (a in 1..0x66) a else 0x55
+            hlPaint.color = (colorArgb and 0x00FFFFFF) or (safeA shl 24)
+            hlPaint.strokeWidth = widthPx
+            canvas.drawPath(path, hlPaint)
+        } else {
+            penPaint.color = colorArgb
+            penPaint.strokeWidth = widthPx
+            canvas.drawPath(path, penPaint)
+        }
+    }
 
     /**
      * Export a single page to a flattened vector PDF document.
@@ -81,9 +120,9 @@ object PageExporter {
                     height = height.toFloat()
                 )
 
-                // Render vector ink strokes
+                // Render vector ink strokes (pure Paint.Style.STROKE — immune to Android 17+ mesh artifacts)
                 for (stroke in page.strokes) {
-                    strokeRenderer.draw(canvas, stroke, identityMatrix)
+                    drawVectorStrokeForPrint(canvas, stroke, stroke.brush.colorIntArgb, isHighlighterForPrint(stroke))
                 }
 
                 pdfDocument.finishPage(pdfPage)
@@ -116,9 +155,9 @@ object PageExporter {
                 height = height.toFloat()
             )
 
-            // Render vector ink strokes
+            // Render vector ink strokes (pure Paint.Style.STROKE — immune to Android 17+ mesh artifacts)
             for (stroke in page.strokes) {
-                strokeRenderer.draw(canvas, stroke, identityMatrix)
+                drawVectorStrokeForPrint(canvas, stroke, stroke.brush.colorIntArgb, isHighlighterForPrint(stroke))
             }
 
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
@@ -167,10 +206,9 @@ object PageExporter {
                 height = baseHeight.toFloat()
             )
 
-            // Render vector ink strokes
-            val renderMatrix = Matrix()
+            // Render vector ink strokes (pure Paint.Style.STROKE — immune to Android 17+ mesh artifacts)
             for (stroke in page.strokes) {
-                strokeRenderer.draw(canvas, stroke, renderMatrix)
+                drawVectorStrokeForPrint(canvas, stroke, stroke.brush.colorIntArgb, isHighlighterForPrint(stroke))
             }
 
             @Suppress("DEPRECATION")
@@ -570,10 +608,12 @@ object PageExporter {
         }
 
         for (idx in highlighterIndices) {
-            strokeRenderer.draw(canvas, docPage.strokes[idx], identityMatrix)
+            val s = docPage.strokes[idx]
+            drawVectorStrokeForPrint(canvas, s, s.brush.colorIntArgb, isHighlighter = true)
         }
         for (idx in standardIndices) {
-            strokeRenderer.draw(canvas, adaptStrokeForLightPrint(docPage.strokes[idx]), identityMatrix)
+            val s = docPage.strokes[idx]
+            drawVectorStrokeForPrint(canvas, s, adaptGrayForPrint(s.brush.colorIntArgb), isHighlighter = false)
         }
         if (neonIndices.isNotEmpty()) {
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

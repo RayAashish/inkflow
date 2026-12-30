@@ -1015,10 +1015,10 @@ class InkCanvasView @JvmOverloads constructor(
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         )
 
-        // Low-latency front-buffered initialization (no maskPath, generous debounce so handwriting stays in front-buffer at 1-2ms!)
+        // Low-latency front-buffered initialization (no maskPath, crisp 280ms handoff so wet-ink meshes stay small and dry ink takes <0.1ms!)
         inProgressStrokesView.maskPath = null
         inProgressStrokesView.eagerInit()
-        inProgressStrokesView.handoffDebounceTimeMs = 550L
+        inProgressStrokesView.handoffDebounceTimeMs = 280L
         if (Build.VERSION.SDK_INT >= 35) {
             requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
             dryInkView.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH

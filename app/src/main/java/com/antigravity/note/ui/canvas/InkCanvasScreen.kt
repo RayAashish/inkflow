@@ -3464,13 +3464,16 @@ fun InkCanvasScreen(
 
                         // Paper Template Picker Button
                         Box {
+                            val activeTpl = currentPage?.metadata?.template ?: PaperTemplate.GRID
+                            val isTemplateLocked = activeTpl.isLockedGraphTemplate
                             IconButton(
                                 onClick = { showTemplateMenu = true },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.GridOn,
-                                    contentDescription = "Paper Template",
+                                    imageVector = if (isTemplateLocked) Icons.Default.Lock else Icons.Default.GridOn,
+                                    contentDescription = if (isTemplateLocked) "Paper Template Locked (${activeTpl.displayName})" else "Paper Template",
+                                    tint = if (isTemplateLocked) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
@@ -3478,11 +3481,60 @@ fun InkCanvasScreen(
                                 expanded = showTemplateMenu,
                                 onDismissRequest = { showTemplateMenu = false }
                             ) {
-                                PaperTemplate.entries.forEach { template ->
+                                if (isTemplateLocked) {
                                     DropdownMenuItem(
-                                        text = { Text(template.displayName) },
+                                        text = {
+                                            Text(
+                                                "Coordinate Graph (X–Y) is locked\nto preserve math work.",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFFF59E0B)
+                                            )
+                                        },
+                                        enabled = false,
+                                        onClick = {}
+                                    )
+                                    HorizontalDivider()
+                                }
+                                PaperTemplate.entries.forEach { template ->
+                                    val isCurrent = template == activeTpl
+                                    val blockedByLock = isTemplateLocked && !isCurrent
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    template.displayName,
+                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                    color = when {
+                                                        isCurrent -> Color(0xFFF59E0B)
+                                                        blockedByLock -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                                        else -> MaterialTheme.colorScheme.onSurface
+                                                    }
+                                                )
+                                                if (template.isLockedGraphTemplate) {
+                                                    Icon(
+                                                        Icons.Default.Lock,
+                                                        contentDescription = "Locks template once chosen",
+                                                        tint = Color(0xFFF59E0B).copy(alpha = if (blockedByLock) 0.4f else 0.9f),
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        enabled = !blockedByLock,
                                         onClick = {
                                             showTemplateMenu = false
+                                            if (blockedByLock) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Coordinate Graph (X–Y) is locked to preserve math work.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                return@DropdownMenuItem
+                                            }
                                             docManager.setPaperTemplate(template)
                                             canvasView.setPaperTemplate(template)
                                         }
@@ -7054,14 +7106,11 @@ fun InkCanvasScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text("Paper Style:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
-                        val tplOptions = listOf(
-                            PaperTemplate.GRID,
-                            PaperTemplate.COORDINATE_GRAPH,
-                            PaperTemplate.RULED,
-                            PaperTemplate.DOT,
-                            PaperTemplate.BLANK
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val tplOptions = PaperTemplate.entries
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             tplOptions.forEach { tpl ->
                                 val picked = (newTopicTemplateChoice ?: PaperTemplate.GRID) == tpl
                                 Surface(
@@ -7070,7 +7119,7 @@ fun InkCanvasScreen(
                                     modifier = Modifier.clickable { newTopicTemplateChoice = tpl }
                                 ) {
                                     Text(
-                                        text = tpl.displayName.substringBefore(" "),
+                                        text = tpl.displayName,
                                         fontSize = 11.sp,
                                         fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
                                         color = if (picked) Color(0xFF111318) else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -109,6 +109,7 @@ class DocumentManager(
 
     fun setPaperTemplate(template: PaperTemplate) {
         val page = _currentPage.value ?: return
+        if (!page.metadata.template.canChangeTo(template)) return
         val updated = page.copy(
             metadata = page.metadata.copy(
                 template = template,

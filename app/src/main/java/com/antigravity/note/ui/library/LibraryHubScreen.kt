@@ -2185,11 +2185,11 @@ private fun HubCreatePageDialog(
                 )
                 if (!isProblem) {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(PaperTemplate.GRID, PaperTemplate.RULED, PaperTemplate.DOT, PaperTemplate.BLANK).forEach { tpl ->
+                        PaperTemplate.entries.forEach { tpl ->
                             FilterChip(
                                 selected = template == tpl,
                                 onClick = { template = tpl },
-                                label = { Text(tpl.displayName.substringBefore(" "), fontSize = 11.sp) }
+                                label = { Text(tpl.displayName, fontSize = 11.sp) }
                             )
                         }
                     }

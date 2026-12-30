@@ -11,7 +11,15 @@ export type PaperTemplateName =
   | "DOT"
   | "CORNELL"
   | "HEX"
-  | "COORDINATE_GRAPH";
+  | "COORDINATE_GRAPH"
+  | "ISOMETRIC"
+  | "ENGINEERING_GRID"
+  | "POLAR_GRAPH"
+  | "WIDE_RULED"
+  | "LEGAL_PAD"
+  | "MUSIC_STAFF"
+  | "TWO_COLUMN"
+  | "SEYES";
 
 export const PAPER_TEMPLATES: PaperTemplateName[] = [
   "BLANK",
@@ -21,6 +29,14 @@ export const PAPER_TEMPLATES: PaperTemplateName[] = [
   "CORNELL",
   "HEX",
   "COORDINATE_GRAPH",
+  "ISOMETRIC",
+  "ENGINEERING_GRID",
+  "POLAR_GRAPH",
+  "WIDE_RULED",
+  "LEGAL_PAD",
+  "MUSIC_STAFF",
+  "TWO_COLUMN",
+  "SEYES",
 ];
 
 export type StrokeFamily =

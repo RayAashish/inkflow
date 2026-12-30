@@ -353,6 +353,183 @@ function drawPaperTemplate(
       ctx.lineTo(x2, y2);
     }
     ctx.stroke();
+    return;
+  }
+
+  if (template === "ISOMETRIC") {
+    const step = 56;
+    const sqrt3 = Math.sqrt(3);
+    const vStep = step * sqrt3 * 0.5;
+    const diagSpacing = step * sqrt3;
+    ctx.strokeStyle = palette.gridMinor;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let y = Math.ceil(topGridStart / vStep) * vStep; y < bottomGridEnd; y += vStep) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
+    }
+    for (let c1 = topGridStart - sqrt3 * maxX; c1 <= bottomGridEnd - sqrt3 * minX; c1 += diagSpacing) {
+      const y1 = Math.max(topGridStart, c1 + sqrt3 * minX);
+      const y2 = Math.min(bottomGridEnd, sqrt3 * maxX + c1);
+      ctx.moveTo((y1 - c1) / sqrt3, y1);
+      ctx.lineTo((y2 - c1) / sqrt3, y2);
+    }
+    for (let c2 = topGridStart + sqrt3 * minX; c2 <= bottomGridEnd + sqrt3 * maxX; c2 += diagSpacing) {
+      const y1 = Math.max(topGridStart, c2 - sqrt3 * maxX);
+      const y2 = Math.min(bottomGridEnd, c2 - sqrt3 * minX);
+      ctx.moveTo((c2 - y1) / sqrt3, y1);
+      ctx.lineTo((c2 - y2) / sqrt3, y2);
+    }
+    ctx.stroke();
+    return;
+  }
+
+  if (template === "ENGINEERING_GRID" || template === "SEYES") {
+    const minor = 24;
+    const major = template === "SEYES" ? minor * 4 : minor * 5;
+    ctx.strokeStyle = palette.gridMinor;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (let y = Math.ceil(topGridStart / minor) * minor; y < bottomGridEnd; y += minor) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
+    }
+    if (template === "ENGINEERING_GRID") {
+      for (let x = Math.ceil(minX / minor) * minor; x < maxX; x += minor) {
+        ctx.moveTo(x, topGridStart);
+        ctx.lineTo(x, bottomGridEnd);
+      }
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = palette.gridMajor;
+    ctx.lineWidth = 1.65;
+    ctx.beginPath();
+    for (let y = Math.ceil(topGridStart / major) * major; y < bottomGridEnd; y += major) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
+    }
+    for (let x = Math.ceil(minX / major) * major; x < maxX; x += major) {
+      ctx.moveTo(x, topGridStart);
+      ctx.lineTo(x, bottomGridEnd);
+    }
+    ctx.stroke();
+    if (template === "SEYES") {
+      ctx.strokeStyle = palette.margin;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(192, minY);
+      ctx.lineTo(192, maxY);
+      ctx.stroke();
+    }
+    return;
+  }
+
+  if (template === "POLAR_GRAPH") {
+    const cx = (minX + maxX) * 0.5;
+    const cy = (topGridStart + bottomGridEnd) * 0.5;
+    const maxR = Math.min(maxX - minX, bottomGridEnd - topGridStart) * 0.45;
+    const ringStep = Math.max(36, maxR / 10);
+    for (let r = ringStep, idx = 1; r <= maxR + 1; r += ringStep, idx++) {
+      ctx.strokeStyle = idx % 5 === 0 ? palette.gridMajor : palette.gridMinor;
+      ctx.lineWidth = idx % 5 === 0 ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (let deg = 0; deg < 360; deg += 15) {
+      const rad = (deg * Math.PI) / 180;
+      ctx.strokeStyle = deg % 90 === 0 ? palette.gridMajor : palette.gridMinor;
+      ctx.lineWidth = deg % 90 === 0 ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + maxR * Math.cos(rad), cy + maxR * Math.sin(rad));
+      ctx.stroke();
+    }
+    ctx.fillStyle = palette.isDark ? "#CBD5E1" : "#334155";
+    ctx.font = "700 24px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("0°", cx + maxR + 30, cy + 8);
+    ctx.fillText("90°", cx, cy - maxR - 14);
+    ctx.fillText("180°", cx - maxR - 36, cy + 8);
+    ctx.fillText("270°", cx, cy + maxR + 30);
+    return;
+  }
+
+  if (template === "WIDE_RULED") {
+    ctx.strokeStyle = palette.gridMinor;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let y = Math.max(160, topGridStart); y < bottomGridEnd; y += 88) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = palette.margin;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(200, minY);
+    ctx.lineTo(200, maxY);
+    ctx.stroke();
+    return;
+  }
+
+  if (template === "LEGAL_PAD") {
+    const hdrY = Math.max(160, topGridStart + 40);
+    ctx.strokeStyle = palette.margin;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(minX, hdrY);
+    ctx.lineTo(maxX, hdrY);
+    ctx.moveTo(196, minY);
+    ctx.lineTo(196, maxY);
+    ctx.moveTo(210, minY);
+    ctx.lineTo(210, maxY);
+    ctx.stroke();
+    ctx.strokeStyle = palette.gridMinor;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let y = hdrY + 52; y < bottomGridEnd; y += 52) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
+    }
+    ctx.stroke();
+    return;
+  }
+
+  if (template === "MUSIC_STAFF") {
+    ctx.strokeStyle = palette.gridMajor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let y = Math.max(190, topGridStart + 50); y + 96 < bottomGridEnd - 40; y += 204) {
+      for (let l = 0; l < 5; l++) {
+        ctx.moveTo(minX + 110, y + l * 24);
+        ctx.lineTo(maxX - 110, y + l * 24);
+      }
+    }
+    ctx.stroke();
+    return;
+  }
+
+  if (template === "TWO_COLUMN") {
+    const midX = (minX + maxX) * 0.5;
+    const hdrY = Math.max(148, topGridStart + 24);
+    ctx.strokeStyle = palette.margin;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(minX, hdrY);
+    ctx.lineTo(maxX, hdrY);
+    ctx.moveTo(midX, hdrY);
+    ctx.lineTo(midX, bottomGridEnd);
+    ctx.stroke();
+    ctx.strokeStyle = palette.gridMinor;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let y = hdrY + 64; y < bottomGridEnd; y += 64) {
+      ctx.moveTo(minX, y);
+      ctx.lineTo(maxX, y);
+    }
+    ctx.stroke();
   }
 }
 

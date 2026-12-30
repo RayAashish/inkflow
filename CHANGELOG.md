@@ -2,6 +2,17 @@
 
 All notable changes to **InkFlow** are documented here.
 
+## [2026.12.30] — Android 17 Stroke Fix, Latency Recovery, 8 New Grids & Graph Lock
+
+### Fixed
+- **Android 17 "Zingled" / White Wedge Triangle Rendering Bug (`DryInkCanvasView.kt`, `PageExporter.kt`)**: Replaced all `androidx.ink:ink-rendering:1.0.0` `CanvasStrokeRenderer.draw()` calls (which tessellate filled triangle meshes prone to floating-point/winding glitches across loops on Android 17 HWUI/Skia) with a cached hardware-accelerated Skia **`Paint.Style.STROKE`** quadratic-midpoint Bézier `Path` engine (`Cap.ROUND`/`Cap.BUTT`, `Join.ROUND`, round dots for single-tap inputs). Fixes both **existing saved notes** and **new notes** permanently across future Android updates.
+- **Latency & Stutter Recovery (`DryInkCanvasView.kt`, `InkCanvasView.kt`)**: Removed redundant `setLayerType(LAYER_TYPE_HARDWARE, null)` stacked on top of `RenderNode("DryInkStaticScene")`, eliminated per-frame JNI `stroke.copy()` allocations via `resolveStrokeColorForTheme()`, raised tail stroke buffer (`36 → 64`), and tightened wet-ink handoff debounce (`550ms → 280ms`) for crisp near-zero front-buffered writing.
+
+### Added
+- **8 New Paper Templates (`PaperTemplate.kt`, `PaperBackgroundRenderer.kt`, `renderA4Page.ts`)**: `Isometric Grid`, `Engineering Graph`, `Polar Grid (r, θ)`, `Wide Ruled`, `Legal Margin`, `Music Staff`, `Two-Column Notes`, and `French Seyès Grid` (ordinals `7–14`, backwards-compatible with all existing `.inkpage` files) on both A4/Infinite Android canvases and the Web Reader.
+- **`COORDINATE_GRAPH` Page Lock**: Once a page is set to `Coordinate Graph (X–Y)`, switching to any other template is blocked in `PaperTemplate`, `DocumentManager`, `DryInkCanvasView`, and the canvas top-bar menu (amber lock icon + note) so plotted math work keeps its axis meaning.
+- [docs/ANDROID_17_FIX_AND_TEMPLATES.md](docs/ANDROID_17_FIX_AND_TEMPLATES.md) and `PaperTemplateLockTest`.
+
 ## [2026.12.26] — Razor-Sharp Straight-Edge Shapes & PageLoft Syllabus Watcher
 
 ### Added

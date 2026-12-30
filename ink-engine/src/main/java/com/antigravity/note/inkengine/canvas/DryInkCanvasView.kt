@@ -22,9 +22,6 @@ import android.text.TextPaint
 import android.util.AttributeSet
 import android.util.LruCache
 import android.view.View
-import androidx.ink.brush.Brush
-import androidx.ink.brush.StockBrushes
-import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
 import com.antigravity.note.document.model.CanvasImage
@@ -81,16 +78,34 @@ class DryInkCanvasView @JvmOverloads constructor(
     val spatialIndex = SpatialStrokeIndex(cellSize = 256f)
     private val queryCandidates = ArrayList<Stroke>(32)
     private val dirtyCandidates = ArrayList<Stroke>(64)
-    private val strokeRenderer: CanvasStrokeRenderer = CanvasStrokeRenderer.create()
     val transform = CanvasTransform()
     var currentTemplate: PaperTemplate = PaperTemplate.GRID
         private set
+
+    // Zero-artifact Skia vector path cache keyed by Stroke identity (immune to Android 17+ HWUI mesh bugs!)
+    private val vectorStrokePaths = IdentityHashMap<Stroke, Path>()
+    private val vectorStrokeIsDot = IdentityHashMap<Stroke, Boolean>()
+    private val vectorStrokeDotCenter = IdentityHashMap<Stroke, FloatArray>()
+
+    private val vectorPenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val vectorHighlighterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.BUTT
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val vectorDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
 
     // Precomputed stroke bounding boxes keyed by identity for O(1) viewport frustum culling
     private val strokeBoundsCache = IdentityHashMap<Stroke, RectF>()
     private val visibleWorldRect = RectF()
 
-    // Pure GPU Display-List RenderNode cache (0 CPU rasterization, 0 bitmap uploads at 144Hz)
+    // Pure GPU Display-List RenderNode cache (0 CPU rasterization, 0 redundant full-screen HW layer!)
     private var staticSceneNode: RenderNode? = null
     private var bakedStrokeCount: Int = 0
     private var isBackingCacheValid: Boolean = false
@@ -99,10 +114,6 @@ class DryInkCanvasView @JvmOverloads constructor(
     private var cachedTy: Float = Float.NaN
     private var cachedNodeW: Int = 0
     private var cachedNodeH: Int = 0
-
-    init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
-    }
 
     // Active pan/zoom flag (bypass offscreen rebuild mid-pinch so zooming stays 120fps+)
     var isPanZoomActive: Boolean = false
@@ -425,10 +436,9 @@ class DryInkCanvasView @JvmOverloads constructor(
     }
 
     fun drawPencilStroke(canvas: Canvas, stroke: Stroke) {
-        val themedStroke = getStrokeForTheme(stroke)
-        val color = themedStroke.brush.colorIntArgb
+        val color = resolveStrokeColorForTheme(stroke)
         val path = pencilStrokePaths[stroke] ?: buildPathFromStroke(stroke).also { pencilStrokePaths[stroke] = it }
-        val widthPx = themedStroke.brush.size.coerceAtLeast(1.2f)
+        val widthPx = stroke.brush.size.coerceAtLeast(1.2f)
 
         // Subtle soft graphite smudge edge (~1.45x width, low opacity)
         pencilShadingEdgePaint.strokeWidth = widthPx * 1.45f
@@ -480,8 +490,6 @@ class DryInkCanvasView @JvmOverloads constructor(
             if (field != value) {
                 field = value
                 paperPaint.color = if (value) Color.parseColor("#18191D") else Color.parseColor("#FCFAF6")
-                darkStrokeCache.clear()
-                lightStrokeCache.clear()
                 isBackingCacheValid = false
                 invalidate()
             }
@@ -491,57 +499,86 @@ class DryInkCanvasView @JvmOverloads constructor(
         set(value) {
             if (field != value) {
                 field = value
-                darkStrokeCache.clear()
-                lightStrokeCache.clear()
                 isBackingCacheValid = false
                 invalidate()
             }
         }
 
-    private val darkStrokeCache = IdentityHashMap<Stroke, Stroke>()
-    private val lightStrokeCache = IdentityHashMap<Stroke, Stroke>()
-
-    private fun getStrokeForTheme(stroke: Stroke): Stroke {
-        if (!isAdaptiveContrastEnabled) return stroke
+    private fun resolveStrokeColorForTheme(stroke: Stroke): Int {
         val color = stroke.brush.colorIntArgb
+        if (!isAdaptiveContrastEnabled) return color
         val a = (color ushr 24) and 0xFF
-        if (a < 0x80) return stroke // don't alter translucent highlighters
+        if (a < 0x80) return color // don't alter translucent highlighters
         val r = (color ushr 16) and 0xFF
         val g = (color ushr 8) and 0xFF
         val b = color and 0xFF
         val maxC = maxOf(r, maxOf(g, b))
         val minC = minOf(r, minOf(g, b))
         val sat = maxC - minC
-        if (sat > 35) return stroke
+        if (sat > 35) return color
 
         val lum = 0.299f * r + 0.587f * g + 0.114f * b
-
-        if (isDarkMode) {
-            if (lum < 85f) {
-                return darkStrokeCache.getOrPut(stroke) {
-                    val lightBrush = Brush.createWithColorIntArgb(
-                        stroke.brush.family,
-                        0xFFF5F5F5.toInt(),
-                        stroke.brush.size,
-                        stroke.brush.epsilon
-                    )
-                    stroke.copy(lightBrush)
-                }
-            }
+        return if (isDarkMode && lum < 85f) {
+            0xFFF5F5F5.toInt()
+        } else if (!isDarkMode && lum > 175f) {
+            0xFF111318.toInt()
         } else {
-            if (lum > 175f) {
-                return lightStrokeCache.getOrPut(stroke) {
-                    val darkBrush = Brush.createWithColorIntArgb(
-                        stroke.brush.family,
-                        0xFF111318.toInt(),
-                        stroke.brush.size,
-                        stroke.brush.epsilon
-                    )
-                    stroke.copy(darkBrush)
-                }
-            }
+            color
         }
-        return stroke
+    }
+
+    private fun ensureVectorPath(stroke: Stroke): Path {
+        vectorStrokePaths[stroke]?.let { return it }
+        val path = buildPathFromStroke(stroke)
+        vectorStrokePaths[stroke] = path
+        if (stroke.inputs.size == 1) {
+            val tmp = StrokeInput()
+            stroke.inputs.populate(0, tmp)
+            vectorStrokeIsDot[stroke] = true
+            vectorStrokeDotCenter[stroke] = floatArrayOf(tmp.x, tmp.y)
+        } else {
+            vectorStrokeIsDot[stroke] = false
+        }
+        return path
+    }
+
+    private fun evictStrokeCaches(stroke: Stroke) {
+        strokeBoundsCache.remove(stroke)
+        vectorStrokePaths.remove(stroke)
+        vectorStrokeIsDot.remove(stroke)
+        vectorStrokeDotCenter.remove(stroke)
+        neonStrokes.remove(stroke)
+        neonStrokePaths.remove(stroke)
+        pencilStrokes.remove(stroke)
+        pencilStrokePaths.remove(stroke)
+    }
+
+    /**
+     * Renders PEN, MARKER, and HIGHLIGHTER strokes using pure Paint.Style.STROKE quadratic
+     * Bézier paths (Cap.ROUND / Cap.BUTT, Join.ROUND). Mathematically immune to Android 17+
+     * HWUI/Skia filled-mesh triangle wedge corruption across loops, and zero JNI allocation.
+     */
+    private fun drawVectorStroke(canvas: Canvas, stroke: Stroke, isHighlighter: Boolean) {
+        val color = resolveStrokeColorForTheme(stroke)
+        val widthPx = stroke.brush.size.coerceAtLeast(1.0f)
+        val path = ensureVectorPath(stroke)
+        if (vectorStrokeIsDot[stroke] == true) {
+            val pt = vectorStrokeDotCenter[stroke] ?: return
+            vectorDotPaint.color = if (isHighlighter) (color and 0x00FFFFFF) or (0x55 shl 24) else color
+            canvas.drawCircle(pt[0], pt[1], widthPx * 0.5f, vectorDotPaint)
+            return
+        }
+        if (isHighlighter) {
+            val alpha = (color ushr 24) and 0xFF
+            val safeAlpha = if (alpha in 1..0x66) alpha else 0x55
+            vectorHighlighterPaint.color = (color and 0x00FFFFFF) or (safeAlpha shl 24)
+            vectorHighlighterPaint.strokeWidth = widthPx
+            canvas.drawPath(path, vectorHighlighterPaint)
+        } else {
+            vectorPenPaint.color = color
+            vectorPenPaint.strokeWidth = widthPx
+            canvas.drawPath(path, vectorPenPaint)
+        }
     }
 
     private fun getOrComputeStrokeBounds(stroke: Stroke): RectF? {
@@ -585,7 +622,7 @@ class DryInkCanvasView @JvmOverloads constructor(
                 cachedNodeW != width ||
                 cachedNodeH != height
 
-            if (transformChanged || strokes.size < bakedStrokeCount || (strokes.size - bakedStrokeCount) >= 36) {
+            if (transformChanged || strokes.size < bakedStrokeCount || (strokes.size - bakedStrokeCount) >= 64) {
                 isBackingCacheValid = false
             }
 
@@ -665,7 +702,7 @@ class DryInkCanvasView @JvmOverloads constructor(
                 if (s in selectedSet || isNeonStroke(s) || !isHighlighterStroke(s)) continue
                 val b = getOrComputeStrokeBounds(s)
                 if (b == null || RectF.intersects(b, visibleWorldRect)) {
-                    strokeRenderer.draw(canvas, getStrokeForTheme(s), identityMatrix)
+                    drawVectorStroke(canvas, s, isHighlighter = true)
                 }
             }
             for (i in 0 until strokes.size) {
@@ -676,7 +713,7 @@ class DryInkCanvasView @JvmOverloads constructor(
                     if (isPencilStroke(s)) {
                         drawPencilStroke(canvas, s)
                     } else {
-                        strokeRenderer.draw(canvas, getStrokeForTheme(s), identityMatrix)
+                        drawVectorStroke(canvas, s, isHighlighter = false)
                     }
                 }
             }
@@ -696,7 +733,7 @@ class DryInkCanvasView @JvmOverloads constructor(
             for (i in 0 until lasso.selectedStrokes.size) {
                 val s = lasso.selectedStrokes[i]
                 if (!isNeonStroke(s) && isHighlighterStroke(s)) {
-                    strokeRenderer.draw(canvas, getStrokeForTheme(s), identityMatrix)
+                    drawVectorStroke(canvas, s, isHighlighter = true)
                 }
             }
             for (i in 0 until lasso.selectedStrokes.size) {
@@ -705,7 +742,7 @@ class DryInkCanvasView @JvmOverloads constructor(
                     if (isPencilStroke(s)) {
                         drawPencilStroke(canvas, s)
                     } else {
-                        strokeRenderer.draw(canvas, getStrokeForTheme(s), identityMatrix)
+                        drawVectorStroke(canvas, s, isHighlighter = false)
                     }
                 }
             }
@@ -792,7 +829,7 @@ class DryInkCanvasView @JvmOverloads constructor(
             if (isNeonStroke(s) || !isHighlighterStroke(s)) continue
             val b = getOrComputeStrokeBounds(s)
             if (b == null || RectF.intersects(b, worldClipRect)) {
-                strokeRenderer.draw(canvas, getStrokeForTheme(s), identityMatrix)
+                drawVectorStroke(canvas, s, isHighlighter = true)
             }
         }
         for (i in safeFrom until safeTo) {
@@ -803,7 +840,7 @@ class DryInkCanvasView @JvmOverloads constructor(
                 if (isPencilStroke(s)) {
                     drawPencilStroke(canvas, s)
                 } else {
-                    strokeRenderer.draw(canvas, getStrokeForTheme(s), identityMatrix)
+                    drawVectorStroke(canvas, s, isHighlighter = false)
                 }
             }
         }
@@ -1181,7 +1218,6 @@ class DryInkCanvasView @JvmOverloads constructor(
     }
 
     private fun isHighlighterStroke(stroke: Stroke): Boolean {
-        if (stroke.brush.family == StockBrushes.highlighter()) return true
         val familyId = stroke.brush.family.clientBrushFamilyId
         if (familyId.contains("highlighter", ignoreCase = true)) return true
         val alpha = (stroke.brush.colorIntArgb ushr 24) and 0xFF
@@ -1200,6 +1236,7 @@ class DryInkCanvasView @JvmOverloads constructor(
     }
 
     fun setPaperTemplate(template: PaperTemplate) {
+        if (currentTemplate.isLockedGraphTemplate && template != currentTemplate) return
         if (currentTemplate != template) {
             currentTemplate = template
             isBackingCacheValid = false
@@ -1214,8 +1251,9 @@ class DryInkCanvasView @JvmOverloads constructor(
     ) {
         strokes.clear()
         strokeBoundsCache.clear()
-        darkStrokeCache.clear()
-        lightStrokeCache.clear()
+        vectorStrokePaths.clear()
+        vectorStrokeIsDot.clear()
+        vectorStrokeDotCenter.clear()
         neonStrokes.clear()
         neonStrokePaths.clear()
         pencilStrokes.clear()
@@ -1314,24 +1352,18 @@ class DryInkCanvasView @JvmOverloads constructor(
                 if (hit) {
                     removed.add(stroke)
                     strokes.remove(stroke)
-                    strokeBoundsCache.remove(stroke)
-                    neonStrokes.remove(stroke)
-                    neonStrokePaths.remove(stroke)
-                    pencilStrokes.remove(stroke)
-                    pencilStrokePaths.remove(stroke)
+                    evictStrokeCaches(stroke)
                     spatialIndex.remove(stroke)
                     replacements.add(StrokeReplacement(stroke, emptyList()))
                 }
             } else {
                 val cutResult = PrecisionEraser.cutStroke(stroke, worldX, worldY, eraseRadius)
                 if (cutResult.wasCut) {
-                    val wasNeon = neonStrokes.remove(stroke)
-                    neonStrokePaths.remove(stroke)
-                    val wasPencil = pencilStrokes.remove(stroke)
-                    pencilStrokePaths.remove(stroke)
+                    val wasNeon = stroke in neonStrokes
+                    val wasPencil = stroke in pencilStrokes
                     removed.add(stroke)
                     strokes.remove(stroke)
-                    strokeBoundsCache.remove(stroke)
+                    evictStrokeCaches(stroke)
                     spatialIndex.remove(stroke)
 
                     for (surviving in cutResult.survivingStrokes) {
@@ -1353,8 +1385,6 @@ class DryInkCanvasView @JvmOverloads constructor(
         }
 
         if (removed.isNotEmpty() || added.isNotEmpty()) {
-            darkStrokeCache.clear()
-            lightStrokeCache.clear()
             isBackingCacheValid = false
             invalidate()
         }
@@ -1371,11 +1401,12 @@ class DryInkCanvasView @JvmOverloads constructor(
 
     fun replaceStrokes(oldStrokes: List<Stroke>, newStrokes: List<Stroke>) {
         if (oldStrokes.isEmpty() && newStrokes.isEmpty()) return
-        darkStrokeCache.clear()
-        lightStrokeCache.clear()
         for (old in oldStrokes) {
             strokes.remove(old)
             strokeBoundsCache.remove(old)
+            vectorStrokePaths.remove(old)
+            vectorStrokeIsDot.remove(old)
+            vectorStrokeDotCenter.remove(old)
             spatialIndex.remove(old)
         }
         val preserveNeon = mutableListOf<Stroke>()
@@ -1459,15 +1490,9 @@ class DryInkCanvasView @JvmOverloads constructor(
     }
 
     fun removeStrokes(strokesToRemove: List<Stroke>) {
-        darkStrokeCache.clear()
-        lightStrokeCache.clear()
         for (s in strokesToRemove) {
             strokes.remove(s)
-            strokeBoundsCache.remove(s)
-            neonStrokes.remove(s)
-            neonStrokePaths.remove(s)
-            pencilStrokes.remove(s)
-            pencilStrokePaths.remove(s)
+            evictStrokeCaches(s)
             spatialIndex.remove(s)
         }
         isBackingCacheValid = false
@@ -1477,9 +1502,10 @@ class DryInkCanvasView @JvmOverloads constructor(
     fun clearAllStrokes() {
         strokes.clear()
         strokeBoundsCache.clear()
+        vectorStrokePaths.clear()
+        vectorStrokeIsDot.clear()
+        vectorStrokeDotCenter.clear()
         spatialIndex.clear()
-        darkStrokeCache.clear()
-        lightStrokeCache.clear()
         neonStrokes.clear()
         neonStrokePaths.clear()
         pencilStrokes.clear()

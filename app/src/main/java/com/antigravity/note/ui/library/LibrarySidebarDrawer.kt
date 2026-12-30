@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1804,18 +1805,15 @@ fun LibrarySidebarDrawer(
 
                     if (!isProblemType) {
                         Text("Paper Template:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(
-                                PaperTemplate.RULED to "Ruled",
-                                PaperTemplate.GRID to "Grid",
-                                PaperTemplate.DOT to "Dot",
-                                PaperTemplate.HEX to "Hex",
-                                PaperTemplate.BLANK to "Blank"
-                            ).forEach { (tmpl, label) ->
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PaperTemplate.entries.forEach { tmpl ->
                                 FilterChip(
                                     selected = selectedTemplate == tmpl,
                                     onClick = { selectedTemplate = tmpl },
-                                    label = { Text(label, fontSize = 11.sp) }
+                                    label = { Text(tmpl.displayName, fontSize = 11.sp) }
                                 )
                             }
                         }

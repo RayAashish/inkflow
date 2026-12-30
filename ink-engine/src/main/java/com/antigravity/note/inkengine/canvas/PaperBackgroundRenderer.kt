@@ -457,6 +457,175 @@ object PaperBackgroundRenderer {
                 }
                 if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
             }
+            PaperTemplate.ISOMETRIC -> {
+                val step = 56f
+                val sqrt3 = kotlin.math.sqrt(3f)
+                val vStep = step * sqrt3 * 0.5f
+                var count = 0
+                var y = topGridStart
+                while (y < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, y, width, y, currentGridLinePaint)
+                    y += vStep
+                }
+                val diagSpacing = step * sqrt3
+                var c1 = -sqrt3 * width
+                while (c1 <= bottomGridEnd) {
+                    val y1 = maxOf(topGridStart, c1)
+                    val x1 = (y1 - c1) / sqrt3
+                    val y2 = minOf(bottomGridEnd, sqrt3 * width + c1)
+                    val x2 = (y2 - c1) / sqrt3
+                    count = emitLine(canvas, buf, count, x1, y1, x2, y2, currentGridLinePaint)
+                    c1 += diagSpacing
+                }
+                var c2 = topGridStart
+                while (c2 <= bottomGridEnd + sqrt3 * width) {
+                    val y1 = maxOf(topGridStart, c2 - sqrt3 * width)
+                    val x1 = (c2 - y1) / sqrt3
+                    val y2 = minOf(bottomGridEnd, c2)
+                    val x2 = (c2 - y2) / sqrt3
+                    count = emitLine(canvas, buf, count, x1, y1, x2, y2, currentGridLinePaint)
+                    c2 += diagSpacing
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+            }
+            PaperTemplate.ENGINEERING_GRID -> {
+                val minor = 24f
+                val major = minor * 5f
+                val startY = kotlin.math.ceil(topGridStart / minor) * minor
+                var count = 0
+                var y = startY
+                while (y < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, y, width, y, currentGridLinePaint)
+                    y += minor
+                }
+                var x = minor
+                while (x < width) {
+                    count = emitLine(canvas, buf, count, x, topGridStart, x, bottomGridEnd, currentGridLinePaint)
+                    x += minor
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                count = 0
+                var my = kotlin.math.ceil(topGridStart / major) * major
+                while (my < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, my, width, my, currentMajorGridLinePaint)
+                    my += major
+                }
+                var mx = major
+                while (mx < width) {
+                    count = emitLine(canvas, buf, count, mx, topGridStart, mx, bottomGridEnd, currentMajorGridLinePaint)
+                    mx += major
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentMajorGridLinePaint)
+            }
+            PaperTemplate.POLAR_GRAPH -> {
+                val cx = width * 0.5f
+                val cy = (topGridStart + bottomGridEnd) * 0.5f
+                val maxR = minOf(width, bottomGridEnd - topGridStart) * 0.45f
+                val ringStep = (maxR / 10f).coerceAtLeast(36f)
+                var r = ringStep
+                var ringIdx = 1
+                while (r <= maxR + 1f) {
+                    canvas.drawCircle(cx, cy, r, if (ringIdx % 5 == 0) currentMajorGridLinePaint else currentGridLinePaint)
+                    r += ringStep
+                    ringIdx++
+                }
+                var deg = 0
+                while (deg < 360) {
+                    val rad = Math.toRadians(deg.toDouble())
+                    val ex = cx + maxR * kotlin.math.cos(rad).toFloat()
+                    val ey = cy + maxR * kotlin.math.sin(rad).toFloat()
+                    canvas.drawLine(cx, cy, ex, ey, if (deg % 90 == 0) currentMajorGridLinePaint else currentGridLinePaint)
+                    deg += 15
+                }
+                val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#334155")
+                    textSize = 26f
+                    textAlign = Paint.Align.CENTER
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                }
+                canvas.drawText("0°", cx + maxR + 30f, cy + 9f, lblPaint)
+                canvas.drawText("90°", cx, cy - maxR - 16f, lblPaint)
+                canvas.drawText("180°", cx - maxR - 38f, cy + 9f, lblPaint)
+                canvas.drawText("270°", cx, cy + maxR + 34f, lblPaint)
+            }
+            PaperTemplate.WIDE_RULED -> {
+                val spacing = 88f
+                var count = 0
+                var y = maxOf(160f, topGridStart)
+                while (y < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, y, width, y, currentGridLinePaint)
+                    y += spacing
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                canvas.drawLine(200f, 0f, 200f, height, currentMarginLinePaint)
+            }
+            PaperTemplate.LEGAL_PAD -> {
+                val spacing = 52f
+                val hdrY = maxOf(160f, topGridStart + 40f)
+                canvas.drawLine(0f, hdrY, width, hdrY, currentMarginLinePaint)
+                var count = 0
+                var y = hdrY + spacing
+                while (y < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, y, width, y, currentGridLinePaint)
+                    y += spacing
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                canvas.drawLine(196f, 0f, 196f, height, currentMarginLinePaint)
+                canvas.drawLine(210f, 0f, 210f, height, currentMarginLinePaint)
+            }
+            PaperTemplate.MUSIC_STAFF -> {
+                val lineGap = 24f
+                val staffGap = 108f
+                val padX = 110f
+                var count = 0
+                var y = maxOf(190f, topGridStart + 50f)
+                while (y + lineGap * 4f < bottomGridEnd - 40f) {
+                    for (l in 0..4) {
+                        val ly = y + l * lineGap
+                        count = emitLine(canvas, buf, count, padX, ly, width - padX, ly, currentMajorGridLinePaint)
+                    }
+                    y += lineGap * 4f + staffGap
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentMajorGridLinePaint)
+            }
+            PaperTemplate.TWO_COLUMN -> {
+                val midX = width * 0.5f
+                val hdrY = maxOf(148f, topGridStart + 24f)
+                val spacing = 64f
+                canvas.drawLine(0f, hdrY, width, hdrY, currentMarginLinePaint)
+                canvas.drawLine(midX, hdrY, midX, bottomGridEnd, currentMarginLinePaint)
+                var count = 0
+                var y = hdrY + spacing
+                while (y < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, y, width, y, currentGridLinePaint)
+                    y += spacing
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+            }
+            PaperTemplate.SEYES -> {
+                val minor = 24f
+                val major = minor * 4f // 96px major square with 3 horizontal sub-guides
+                var count = 0
+                var y = kotlin.math.ceil(topGridStart / minor) * minor
+                while (y < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, y, width, y, currentGridLinePaint)
+                    y += minor
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                count = 0
+                var my = kotlin.math.ceil(topGridStart / major) * major
+                while (my < bottomGridEnd) {
+                    count = emitLine(canvas, buf, count, 0f, my, width, my, currentMajorGridLinePaint)
+                    my += major
+                }
+                var mx = major
+                while (mx < width) {
+                    count = emitLine(canvas, buf, count, mx, topGridStart, mx, bottomGridEnd, currentMajorGridLinePaint)
+                    mx += major
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentMajorGridLinePaint)
+                canvas.drawLine(192f, 0f, 192f, height, currentMarginLinePaint)
+            }
         }
 
         // Physical Notebook Spine, Header Title, Page Number, and Subtle Corner Peel Tabs
@@ -662,6 +831,167 @@ object PaperBackgroundRenderer {
                     c2 += diagSpacing
                 }
                 if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+            }
+            PaperTemplate.ISOMETRIC -> {
+                val step = 56f
+                val sqrt3 = kotlin.math.sqrt(3f)
+                val vStep = step * sqrt3 * 0.5f
+                var count = 0
+                var y = kotlin.math.floor((viewport.top - 50f) / vStep) * vStep
+                while (y <= viewport.bottom + 50f) {
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
+                    y += vStep
+                }
+                val diagSpacing = step * sqrt3
+                var c1 = kotlin.math.floor(((viewport.top - 100f) - sqrt3 * (viewport.right + 100f)) / diagSpacing) * diagSpacing
+                val maxC1 = (viewport.bottom + 100f) - sqrt3 * (viewport.left - 100f)
+                while (c1 <= maxC1) {
+                    val y1 = viewport.top - 100f
+                    val y2 = viewport.bottom + 100f
+                    count = emitLine(canvas, buf, count, (y1 - c1) / sqrt3, y1, (y2 - c1) / sqrt3, y2, currentGridLinePaint)
+                    c1 += diagSpacing
+                }
+                var c2 = kotlin.math.floor(((viewport.top - 100f) + sqrt3 * (viewport.left - 100f)) / diagSpacing) * diagSpacing
+                val maxC2 = (viewport.bottom + 100f) + sqrt3 * (viewport.right + 100f)
+                while (c2 <= maxC2) {
+                    val y1 = viewport.top - 100f
+                    val y2 = viewport.bottom + 100f
+                    count = emitLine(canvas, buf, count, (c2 - y1) / sqrt3, y1, (c2 - y2) / sqrt3, y2, currentGridLinePaint)
+                    c2 += diagSpacing
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+            }
+            PaperTemplate.ENGINEERING_GRID -> {
+                val minor = 24f
+                val major = minor * 5f
+                var count = 0
+                var y = kotlin.math.floor((viewport.top - 50f) / minor) * minor
+                while (y <= viewport.bottom + 50f) {
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
+                    y += minor
+                }
+                var x = kotlin.math.floor((viewport.left - 50f) / minor) * minor
+                while (x <= viewport.right + 50f) {
+                    count = emitLine(canvas, buf, count, x, viewport.top - 100f, x, viewport.bottom + 100f, currentGridLinePaint)
+                    x += minor
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                count = 0
+                var my = kotlin.math.floor((viewport.top - 50f) / major) * major
+                while (my <= viewport.bottom + 50f) {
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, my, viewport.right + 100f, my, currentMajorGridLinePaint)
+                    my += major
+                }
+                var mx = kotlin.math.floor((viewport.left - 50f) / major) * major
+                while (mx <= viewport.right + 50f) {
+                    count = emitLine(canvas, buf, count, mx, viewport.top - 100f, mx, viewport.bottom + 100f, currentMajorGridLinePaint)
+                    mx += major
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentMajorGridLinePaint)
+            }
+            PaperTemplate.POLAR_GRAPH -> {
+                val cx = 1040f
+                val cy = 1440f
+                val maxR = 920f
+                val ringStep = 92f
+                var r = ringStep
+                var idx = 1
+                while (r <= maxR + 1f) {
+                    canvas.drawCircle(cx, cy, r, if (idx % 5 == 0) currentMajorGridLinePaint else currentGridLinePaint)
+                    r += ringStep
+                    idx++
+                }
+                var deg = 0
+                while (deg < 360) {
+                    val rad = Math.toRadians(deg.toDouble())
+                    canvas.drawLine(
+                        cx, cy,
+                        cx + maxR * kotlin.math.cos(rad).toFloat(),
+                        cy + maxR * kotlin.math.sin(rad).toFloat(),
+                        if (deg % 90 == 0) currentMajorGridLinePaint else currentGridLinePaint
+                    )
+                    deg += 15
+                }
+            }
+            PaperTemplate.WIDE_RULED -> {
+                val spacing = 88f
+                var count = 0
+                var y = kotlin.math.floor((viewport.top - 50f) / spacing) * spacing
+                while (y <= viewport.bottom + 50f) {
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
+                    y += spacing
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                if (viewport.left <= 220f && viewport.right >= 180f) {
+                    canvas.drawLine(200f, viewport.top - 100f, 200f, viewport.bottom + 100f, currentMarginLinePaint)
+                }
+            }
+            PaperTemplate.LEGAL_PAD -> {
+                val spacing = 52f
+                var count = 0
+                var y = kotlin.math.floor((viewport.top - 50f) / spacing) * spacing
+                while (y <= viewport.bottom + 50f) {
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
+                    y += spacing
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                if (viewport.left <= 220f && viewport.right >= 180f) {
+                    canvas.drawLine(196f, viewport.top - 100f, 196f, viewport.bottom + 100f, currentMarginLinePaint)
+                    canvas.drawLine(210f, viewport.top - 100f, 210f, viewport.bottom + 100f, currentMarginLinePaint)
+                }
+            }
+            PaperTemplate.MUSIC_STAFF -> {
+                val lineGap = 24f
+                val groupStep = lineGap * 4f + 108f
+                var count = 0
+                var y = kotlin.math.floor((viewport.top - 100f) / groupStep) * groupStep
+                while (y <= viewport.bottom + 100f) {
+                    for (l in 0..4) {
+                        val ly = y + l * lineGap
+                        count = emitLine(canvas, buf, count, viewport.left - 100f, ly, viewport.right + 100f, ly, currentMajorGridLinePaint)
+                    }
+                    y += groupStep
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentMajorGridLinePaint)
+            }
+            PaperTemplate.TWO_COLUMN -> {
+                val spacing = 64f
+                var count = 0
+                var y = kotlin.math.floor((viewport.top - 50f) / spacing) * spacing
+                while (y <= viewport.bottom + 50f) {
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
+                    y += spacing
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                if (viewport.left <= 1070f && viewport.right >= 1030f) {
+                    canvas.drawLine(1050f, viewport.top - 100f, 1050f, viewport.bottom + 100f, currentMarginLinePaint)
+                }
+            }
+            PaperTemplate.SEYES -> {
+                val minor = 24f
+                val major = minor * 4f
+                var count = 0
+                var y = kotlin.math.floor((viewport.top - 50f) / minor) * minor
+                while (y <= viewport.bottom + 50f) {
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, y, viewport.right + 100f, y, currentGridLinePaint)
+                    y += minor
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentGridLinePaint)
+                count = 0
+                var my = kotlin.math.floor((viewport.top - 50f) / major) * major
+                while (my <= viewport.bottom + 50f) {
+                    count = emitLine(canvas, buf, count, viewport.left - 100f, my, viewport.right + 100f, my, currentMajorGridLinePaint)
+                    my += major
+                }
+                var mx = kotlin.math.floor((viewport.left - 50f) / major) * major
+                while (mx <= viewport.right + 50f) {
+                    count = emitLine(canvas, buf, count, mx, viewport.top - 100f, mx, viewport.bottom + 100f, currentMajorGridLinePaint)
+                    mx += major
+                }
+                if (count > 0) canvas.drawLines(buf, 0, count, currentMajorGridLinePaint)
+                if (viewport.left <= 210f && viewport.right >= 175f) {
+                    canvas.drawLine(192f, viewport.top - 100f, 192f, viewport.bottom + 100f, currentMarginLinePaint)
+                }
             }
         }
     }
